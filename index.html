@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Cat of the Hour</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background-color: #1e1e2e;
+      color: white;
+      margin-top: 30px;
+    }
+    img {
+      max-width: 90%;
+      max-height: 65vh;
+      border-radius: 15px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    }
+    #timer-text {
+      margin-top: 15px;
+      font-size: 18px;
+      color: #a6adc8;
+    }
+    .controls {
+      margin-top: 15px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 15px;
+      flex-wrap: wrap;
+    }
+    #cat-link {
+      color: #89b4fa;
+      text-decoration: none;
+      font-size: 15px;
+      word-break: break-all;
+    }
+    #cat-link:hover {
+      text-decoration: underline;
+    }
+    #download-btn {
+      background-color: #a6e3a1;
+      color: #1e1e2e;
+      border: none;
+      padding: 10px 18px;
+      font-size: 15px;
+      font-weight: bold;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    #download-btn:hover {
+      opacity: 0.85;
+    }
+    #download-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <h1>Cat of the Hour</h1>
+  <img id="cat-pic" src="" alt="Loading cat...">
+  <p id="timer-text">Loading timer...</p>
+
+  <div class="controls">
+    <a id="cat-link" href="#" target="_blank" rel="noopener noreferrer">Loading link...</a>
+    <button id="download-btn" onclick="downloadCat()" disabled>Download Cat</button>
+  </div>
+
+  <script>
+    const API_URL = [
+      "https://",
+      "api.",
+      "github",
+      ".com",
+      "/repos/fanofturtles/cat-of-the-hour/contents/cat.json"
+    ].join("");
+
+    let currentCatId = null;
+    let currentDisplayUrl = "";
+    let currentPublicUrl = "";
+    let currentMimeType = "image/jpeg";
+    let fetchedForHour = null;
+
+    async function fetchHourlyCat(retryCount = 0) {
+      try {
+        const res = await fetch(API_URL + "?t=" + Date.now(), {
+          cache: "no-store",
+          headers: {
+            "Accept": "application/vnd.github.raw+json"
+          }
+        });
+        if (!res.ok) return;
+
+        const data = await res.json();
+
+        // If the Worker hasn't finished committing yet right at :00, retry up to 3 times (every 3s)
+        if (data.id && data.id === currentCatId && retryCount < 3) {
+          setTimeout(() => fetchHourlyCat(retryCount + 1), 3000);
+          return;
+        }
+
+        if (data.id && data.id !== currentCatId) {
+          currentCatId = data.id;
+          currentDisplayUrl = data.data_url || data.url;
+          currentPublicUrl = data.url;
+          currentMimeType = data.mimetype || "image/jpeg";
+
+          document.getElementById("cat-pic").src = currentDisplayUrl;
+
+          const linkEl = document.getElementById("cat-link");
+          linkEl.href = currentPublicUrl;
+          linkEl.innerText = currentPublicUrl;
+
+          document.getElementById("download-btn").disabled = false;
+        }
+      } catch (e) {
+        console.error("Failed to load cat from GitHub", e);
+      }
+    }
+
+    async function downloadCat() {
+      if (!currentDisplayUrl) return;
+      const btn = document.getElementById("download-btn");
+      btn.innerText = "Downloading...";
+      btn.disabled = true;
+
+      try {
+        const response = await fetch(currentDisplayUrl);
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const ext = (currentMimeType.split("/")[1] || "jpg").replace("jpeg", "jpg");
+
+        const tempLink = document.createElement("a");
+        tempLink.href = blobUrl;
+        tempLink.download = `cat-${currentCatId}.${ext}`;
+        document.body.appendChild(tempLink);
+        tempLink.click();
+        document.body.removeChild(tempLink);
+
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      } catch (err) {
+        window.open(currentPublicUrl, "_blank");
+      } finally {
+        btn.innerText = "Download Cat";
+        btn.disabled = false;
+      }
+    }
+
+    function updateTimer() {
+      const now = new Date();
+      const currentHour = now.getHours();
+
+      // Target the top of the next hour (:00)
+      const target = new Date(now);
+      target.setHours(currentHour + 1, 0, 0, 0);
+
+      const msLeft = target - now;
+      const totalSecs = Math.ceil(msLeft / 1000);
+      const mins = Math.floor(totalSecs / 60) % 60;
+      const secs = totalSecs % 60;
+
+      // When the timer hits 00m 00s (or the hour rolls over), fetch the new cat once
+      if (fetchedForHour !== null && fetchedForHour !== currentHour) {
+        fetchedForHour = currentHour;
+        fetchHourlyCat();
+      }
+
+      document.getElementById("timer-text").innerText = 
+        "Next cat in " + (mins < 10 ? "0" : "") + mins + "m " + (secs < 10 ? "0" : "") + secs + "s";
+    }
+
+    // Only check on tab return if the hour actually rolled over while the tab was hidden
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        const nowHour = new Date().getHours();
+        if (fetchedForHour !== nowHour) {
+          fetchedForHour = nowHour;
+          fetchHourlyCat();
+        }
+        updateTimer();
+      }
+    });
+
+    // Initial load
+    fetchedForHour = new Date().getHours();
+    fetchHourlyCat();
+    updateTimer();
+    setInterval(updateTimer, 1000);
+  </script>
+</body>
+</html>
