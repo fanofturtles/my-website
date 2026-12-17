@@ -131,15 +131,13 @@
       <!-- OWNER SECTION -->
       <div id="owner-view" style="overflow-y:auto;">
         <div style="display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start;">
-          <!-- Left Card: Server & Account Actions -->
-          <div class="profile-card" style="flex:1; min-width:280px;">
             <h3 style="margin-top:0; color:#faa61a;">👑 Owner Controls</h3>
             <p style="font-size:13px; color:#b5bac1;">Manage server chat rooms and user accounts.</p>
             <button style="background:#da373c;" onclick="clearChat()">🧹 Wipe Current Chat Room</button>
             <button id="del-acc-btn" style="background:#8b1e22; margin-top:8px;" onclick="promptDeleteAccount()">🗑️ Delete User Account & Messages</button>
           </div>
 
-          <!-- Right Card: Filterable Read-Only DM Viewer -->
+                    <!-- Right Card: Filterable Read-Only DM Viewer -->
           <div class="profile-card" style="flex:1.4; min-width:300px;">
             <h3 style="margin-top:0;">👁️ Inspect DMs (Read-Only)</h3>
             <label style="margin-top:0;">Filter DMs by Person</label>
@@ -154,6 +152,7 @@
   </div>
 
   <script>
+
     let client;
     let myName = localStorage.getItem('hangout_user') || '';
     let profiles = {};
