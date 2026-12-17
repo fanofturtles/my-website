@@ -173,44 +173,23 @@ export const clearChat = mutation({
   },
 });
 
+// Replace getStrokes, addStroke, getDrawVoteStatus, and toggleClearVote with these:
+
 export const getStrokes = query({
   handler: async (ctx) => {
     return await ctx.db.query("strokes").collect();
   },
 });
 
-export const addStroke = mutation({
+export const addStrokeBatch = mutation({
   args: {
-    x0: v.number(),
-    y0: v.number(),
-    x1: v.number(),
-    y1: v.number(),
+    points: v.array(v.object({ x: v.number(), y: v.number() })),
     color: v.string(),
-    size: v.optional(v.number()),
+    size: v.number(),
   },
-  handler: async (ctx, stroke) => {
-    await ctx.db.insert("strokes", stroke);
-  },
-});
-
-// Track who is currently viewing the drawing board & their clear votes
-export const pingDrawBoard = mutation({
-  args: { username: v.string(), active: v.boolean() },
-  handler: async (ctx, { username, active }) => {
-    const clean = username.trim().toLowerCase();
-    const existing = await ctx.db
-      .query("draw_presence")
-      .filter((q) => q.eq(q.field("username"), clean))
-      .first();
-    if (!active) {
-      if (existing) await ctx.db.delete(existing._id);
-      return;
-    }
-    if (existing) {
-      await ctx.db.patch(existing._id, { lastSeen: Date.now() });
-    } else {
-      await ctx.db.insert("draw_presence", { username: clean, lastSeen: Date.now(), voted: false });
-    }
+  handler: async (ctx, { points, color, size }) => {
+    if (points.length < 2) return;
+    await ctx.db.insert("strokes", { points, color, size });
   },
 });
 
@@ -218,14 +197,13 @@ export const getDrawVoteStatus = query({
   handler: async (ctx) => {
     const all = await ctx.db.query("draw_presence").collect();
     const now = Date.now();
-    // Only count people active in the drawing tab within the last 12 seconds
-    const activeUsers = all.filter((p) => now - p.lastSeen < 12000);
+    const activeUsers = all.filter((p) => now - p.lastSeen < 15000);
     const voters = activeUsers.filter((p) => p.voted).map((p) => p.username);
-    const needed = Math.floor(activeUsers.length / 2) + 1;
+    const needed = Math.max(1, Math.floor(activeUsers.length / 2) + 1);
     return {
       activeCount: activeUsers.length,
       voters,
-      needed: Math.max(1, needed),
+      needed,
     };
   },
 });
@@ -247,24 +225,30 @@ export const toggleClearVote = mutation({
       me.voted = nextVote;
     }
 
-    const activeUsers = all.filter((p) => p.username === clean || now - p.lastSeen < 12000);
+    // Clean up stale users (> 15s inactive) so they don't block majority votes
+    const activeUsers = [];
+    for (const p of all) {
+      if (p.username === clean) {
+        activeUsers.push(me);
+      } else if (now - p.lastSeen < 15000) {
+        activeUsers.push(p);
+      } else {
+        await ctx.db.delete(p._id);
+      }
+    }
     if (!activeUsers.some((p) => p.username === clean)) activeUsers.push(me);
 
-    const voteCount = activeUsers.filter((p) => (p.username === clean ? me.voted : p.voted)).length;
+    const voteCount = activeUsers.filter((p) => p.voted).length;
     const needed = Math.max(1, Math.floor(activeUsers.length / 2) + 1);
 
-    // If majority voted yes, wipe the board and reset votes
     if (voteCount >= needed) {
       const strokes = await ctx.db.query("strokes").collect();
-      for (const s of strokes) {
-        await ctx.db.delete(s._id);
-      }
-      for (const p of all) {
-        await ctx.db.patch(p._id, { voted: false });
-      }
+      for (const s of strokes) await ctx.db.delete(s._id);
+      for (const p of activeUsers) await ctx.db.patch(p._id, { voted: false });
     }
   },
 });
+
 
 // Owner power: Instant force-clear without waiting for a vote
 export const clearBoard = mutation({
