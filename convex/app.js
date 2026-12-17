@@ -371,3 +371,34 @@ export const getOnlineUsers = query({
       .map((u) => u.username);
   },
 });
+
+export const getLatestPrivateMsg = query({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const clean = username.trim().toLowerCase();
+    const myGroups = (await ctx.db.query("groups").collect())
+      .filter((g) => g.members.includes(clean))
+      .map((g) => "group:" + g._id);
+
+    const recent = await ctx.db.query("messages").order("desc").take(40);
+    const match = recent.find((m) => {
+      if (!m.room || m.room === "general") return false;
+      if (m.room.startsWith("dm:")) {
+        const parts = m.room.split(":");
+        return parts[1] === clean || parts[2] === clean;
+      }
+      if (m.room.startsWith("group:")) {
+        return myGroups.includes(m.room);
+      }
+      return false;
+    });
+
+    if (!match) return null;
+    return {
+      _id: match._id,
+      username: match.username,
+      room: match.room,
+      content: match.content || (match.image ? "Sent a drawing" : ""),
+    };
+  },
+});
