@@ -436,11 +436,12 @@
       await client.mutation('app:deleteMessage', { caller: myName, id });
     }
 
-    async function clearChat() {
-      if (confirm('Delete ALL chat messages for everyone?')) {
-        await client.mutation('app:clearChat', { caller: myName });
+        async function clearChat() {
+      if (confirm('Delete all messages in THIS chat room?')) {
+        await client.mutation('app:clearChat', { caller: myName, room: currentRoom });
       }
     }
+
 
     async function saveProfile() {
       const avatar = document.getElementById('prof-avatar').value;
