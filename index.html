@@ -1,69 +1,209 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8" />
+  <title>Friend Hangout</title>
+  <script src="https://jsdelivr.net"></script>
   <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background-color: #1e1e2e;
-    }
-    iframe {
-      width: 100%;
-      height: 100vh;
-      border: none;
-      display: block;
-    }
-    #loader-msg {
-      color: #a6adc8;
-      font-family: Arial, sans-serif;
-      text-align: center;
-      padding-top: 40px;
-    }
+    * { box-sizing: border-box; font-family: sans-serif; }
+    body { margin: 0; background: #313338; color: #dbdee1; display: flex; height: 100vh; }
+    #auth-box { margin: auto; background: #2b2d31; padding: 30px; border-radius: 8px; width: 320px; text-align: center; }
+    input, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 5px; border: none; }
+    input { background: #1e1f22; color: white; }
+    button { background: #5865f2; color: white; font-weight: bold; cursor: pointer; }
+    button:hover { background: #4752c4; }
+    #app { display: none; width: 100%; height: 100%; }
+    #sidebar { width: 200px; background: #2b2d31; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; }
+    .channel { padding: 10px; border-radius: 5px; cursor: pointer; margin-bottom: 5px; }
+    .channel:hover, .active { background: #404249; color: white; }
+    #main { flex: 1; display: flex; flex-direction: column; }
+    #chat-view, #draw-view { flex: 1; display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
+    #draw-view { display: none; }
+    #messages { flex: 1; overflow-y: auto; margin-bottom: 10px; }
+    .msg { margin-bottom: 10px; }
+    .msg strong { color: #fff; margin-right: 8px; }
+    #msg-form { display: flex; gap: 10px; }
+    canvas { background: white; border-radius: 8px; cursor: crosshair; touch-action: none; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
+    .toolbar button { width: auto; padding: 6px 14px; }
   </style>
 </head>
 <body>
-  <div id="loader-msg">Loading Cat of the Hour...</div>
-  <iframe id="app-frame" style="display: none;"></iframe>
+
+  <!-- LOGIN / SIGNUP SCREEN -->
+  <div id="auth-box">
+    <h2>Friend Hangout</h2>
+    <input id="username" placeholder="Username (e.g. alex)" />
+    <input id="password" type="password" placeholder="Password (min 6 chars)" />
+    <button onclick="login()">Log In</button>
+    <button style="background:#248046" onclick="signup()">Create Account</button>
+    <p id="auth-err" style="color:#f23f43; font-size:14px;"></p>
+  </div>
+
+  <!-- MAIN DISCORD-STYLE APP -->
+  <div id="app">
+    <div id="sidebar">
+      <div>
+        <h3># Hangout</h3>
+        <div class="channel active" id="tab-chat" onclick="switchTab('chat')"># general-chat</div>
+        <div class="channel" id="tab-draw" onclick="switchTab('draw')">🎨 drawing-board</div>
+      </div>
+      <div>
+        <p id="current-user" style="font-size:13px; color:#949ba4;"></p>
+        <button style="background:#da373c" onclick="logout()">Log Out</button>
+      </div>
+    </div>
+
+    <div id="main">
+      <!-- CHAT SECTION -->
+      <div id="chat-view">
+        <div id="messages"></div>
+        <form id="msg-form" onsubmit="sendMessage(event)">
+          <input id="msg-input" placeholder="Message #general-chat" autocomplete="off" />
+          <button style="width:100px">Send</button>
+        </form>
+      </div>
+
+      <!-- DRAWING SECTION -->
+      <div id="draw-view">
+        <div class="toolbar">
+          <input type="color" id="color-picker" value="#000000" style="width:50px; padding:2px;" />
+          <button onclick="clearCanvas()">Clear Board</button>
+        </div>
+        <canvas id="board" width="800" height="500"></canvas>
+      </div>
+    </div>
+  </div>
 
   <script>
-    const INDEX_URL = [
-      "https://",
-      "api.",
-      "github",
-      ".com",
-      "/repos/fanofturtles/cat-of-the-hour/contents/index.html"
-    ].join("");
+    const SUPABASE_URL = 'https://supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_GiB8oJ_SiNZuzU5FujPh4w_5iw0rRPS';
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    async function loadRepoHtml() {
-      const msg = document.getElementById("loader-msg");
-      const frame = document.getElementById("app-frame");
+    let myName = '';
 
-      try {
-        const res = await fetch(INDEX_URL + "?t=" + Date.now(), {
-          cache: "no-store",
-          headers: {
-            "Accept": "application/vnd.github.raw+json"
-          }
-        });
+    // Automatically turn "alex" into "alex@hangout.local" for Supabase
+    const toEmail = (u) => u.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '@hangout.local';
 
-        if (!res.ok) {
-          throw new Error("GitHub API returned " + res.status);
-        }
+    async function signup() {
+      const u = document.getElementById('username').value;
+      const p = document.getElementById('password').value;
+      const { error } = await sb.auth.signUp({ email: toEmail(u), password: p });
+      if (error) document.getElementById('auth-err').innerText = error.message;
+      else startApp(u);
+    }
 
-        const htmlContent = await res.text();
-        frame.srcdoc = htmlContent;
-        msg.style.display = "none";
-        frame.style.display = "block";
-      } catch (err) {
-        msg.innerText = "Failed to load site from GitHub: " + err.message;
-        console.error(err);
+    async function login() {
+      const u = document.getElementById('username').value;
+      const p = document.getElementById('password').value;
+      const { error } = await sb.auth.signInWithPassword({ email: toEmail(u), password: p });
+      if (error) document.getElementById('auth-err').innerText = error.message;
+      else startApp(u);
+    }
+
+    async function logout() {
+      await sb.auth.signOut();
+      location.reload();
+    }
+
+    async function startApp(username) {
+      myName = username.trim();
+      document.getElementById('auth-box').style.display = 'none';
+      document.getElementById('app').style.display = 'flex';
+      document.getElementById('current-user').innerText = 'Logged in as: ' + myName;
+      loadMessages();
+      setupRealtime();
+    }
+
+    // Load & Listen for Chat Messages
+    async function loadMessages() {
+      const { data } = await sb.from('messages').select('*').order('id', { ascending: true }).limit(50);
+      if (data) data.forEach(addMsgToScreen);
+    }
+
+    function addMsgToScreen(m) {
+      const box = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = `<strong>${m.username}:</strong> <span>${m.content}</span>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('msg-input');
+      if (!input.value.trim()) return;
+      const text = input.value;
+      input.value = '';
+      await sb.from('messages').insert([{ username: myName, content: text }]);
+    }
+
+    // Shared Live Drawing & Live Chat via Supabase Realtime
+    const canvas = document.getElementById('board');
+    const ctx = canvas.getContext('2d');
+    let drawing = false, lastX = 0, lastY = 0;
+    let roomChannel;
+
+    function setupRealtime() {
+      roomChannel = sb.channel('hangout-room');
+
+      // Listen for new chat messages
+      roomChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+        addMsgToScreen(payload.new);
+      });
+
+      // Listen for friends' brushstrokes in real time
+      roomChannel.on('broadcast', { event: 'draw' }, ({ payload }) => {
+        drawLine(payload.x0, payload.y0, payload.x1, payload.y1, payload.color, false);
+      });
+
+      roomChannel.on('broadcast', { event: 'clear' }, () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      });
+
+      roomChannel.subscribe();
+    }
+
+    function drawLine(x0, y0, x1, y1, color, emit) {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      if (emit && roomChannel) {
+        roomChannel.send({ type: 'broadcast', event: 'draw', payload: { x0, y0, x1, y1, color } });
       }
     }
 
-    loadRepoHtml();
+    canvas.addEventListener('pointerdown', (e) => { drawing = true; [lastX, lastY] = [e.offsetX, e.offsetY]; });
+    canvas.addEventListener('pointerup', () => drawing = false);
+    canvas.addEventListener('pointerout', () => drawing = false);
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      const color = document.getElementById('color-picker').value;
+      drawLine(lastX, lastY, e.offsetX, e.offsetY, color, true);
+      [lastX, lastY] = [e.offsetX, e.offsetY];
+    });
+
+    function clearCanvas() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (roomChannel) roomChannel.send({ type: 'broadcast', event: 'clear' });
+    }
+
+    function switchTab(tab) {
+      document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
+      document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
+      document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
+      document.getElementById('tab-draw').classList.toggle('active', tab === 'draw');
+    }
+
+    // Keep user logged in on refresh
+    sb.auth.getSession().then(({ data }) => {
+      if (data.session) startApp(data.session.user.email.split('@')[0]);
+    });
   </script>
 </body>
 </html>
