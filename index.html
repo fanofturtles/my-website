@@ -278,6 +278,10 @@
           document.getElementById('prof-color').value = me.color || '#ffffff';
           document.getElementById('prof-bio').value = me.bio || '';
         }
+        document.getElementById('owner-panel').style.display = isAdmin() ? 'block' : 'none';
+        document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
+        document.getElementById('current-user').innerHTML = 'Logged in as: <strong>' + myName + '</strong>' + roleBadge(getMyRole());
+
         renderSidebarLists();
         renderMessages();
       });
