@@ -183,15 +183,50 @@ export const getStrokes = query({
 
 export const addStrokeBatch = mutation({
   args: {
+    username: v.string(),
+    strokeId: v.string(),
     points: v.array(v.object({ x: v.number(), y: v.number() })),
     color: v.string(),
     size: v.number(),
   },
-  handler: async (ctx, { points, color, size }) => {
+  handler: async (ctx, { username, strokeId, points, color, size }) => {
     if (points.length < 2) return;
-    await ctx.db.insert("strokes", { points, color, size });
+    await ctx.db.insert("strokes", {
+      username: username.trim().toLowerCase(),
+      strokeId,
+      points,
+      color,
+      size,
+    });
   },
 });
+
+export const undoLastStroke = mutation({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const clean = username.trim().toLowerCase();
+    // Grab the most recent stroke belonging to this user
+    const myLast = await ctx.db
+      .query("strokes")
+      .order("desc")
+      .filter((q) => q.eq(q.field("username"), clean))
+      .first();
+
+    if (!myLast) return;
+
+    // Delete all chunks sharing that strokeId (handles both normal and extra-long strokes)
+    if (myLast.strokeId) {
+      const chunks = await ctx.db
+        .query("strokes")
+        .filter((q) => q.eq(q.field("strokeId"), myLast.strokeId))
+        .collect();
+      for (const c of chunks) await ctx.db.delete(c._id);
+    } else {
+      await ctx.db.delete(myLast._id);
+    }
+  },
+});
+
 
 export const getDrawVoteStatus = query({
   handler: async (ctx) => {
