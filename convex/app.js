@@ -3,7 +3,20 @@ import { v } from "convex/values";
 
 const OWNER_USER = "turtlefun121";
 
-// Create an account
+// Add the exact words you want blocked inside quotes below
+const BANNED_WORDS = [
+  "swearword1", "swearword2", "profanity1", "profanity2"
+];
+
+function filterProfanity(text) {
+  let clean = text;
+  for (const word of BANNED_WORDS) {
+    const regex = new RegExp(`\\b${word}\\w*\\b`, "gi");
+    clean = clean.replace(regex, (match) => "*".repeat(match.length));
+  }
+  return clean;
+}
+
 export const signup = mutation({
   args: { username: v.string(), password: v.string() },
   handler: async (ctx, { username, password }) => {
@@ -24,7 +37,6 @@ export const signup = mutation({
   },
 });
 
-// Log in
 export const login = mutation({
   args: { username: v.string(), password: v.string() },
   handler: async (ctx, { username, password }) => {
@@ -40,7 +52,6 @@ export const login = mutation({
   },
 });
 
-// Get all user profiles (for avatars, name colors, and bios)
 export const getProfiles = query({
   handler: async (ctx) => {
     const users = await ctx.db.query("users").collect();
@@ -57,7 +68,6 @@ export const getProfiles = query({
   },
 });
 
-// Update user profile
 export const updateProfile = mutation({
   args: { username: v.string(), color: v.string(), avatar: v.string(), bio: v.string() },
   handler: async (ctx, { username, color, avatar, bio }) => {
@@ -70,12 +80,11 @@ export const updateProfile = mutation({
     await ctx.db.patch(user._id, {
       color,
       avatar: avatar.trim() || "😎",
-      bio: bio.slice(0, 80),
+      bio: filterProfanity(bio.slice(0, 80)),
     });
   },
 });
 
-// Get latest 60 chat messages
 export const getMessages = query({
   handler: async (ctx) => {
     const msgs = await ctx.db.query("messages").order("desc").take(60);
@@ -83,26 +92,34 @@ export const getMessages = query({
   },
 });
 
-// Send a chat message
 export const sendMessage = mutation({
-  args: { username: v.string(), content: v.string() },
-  handler: async (ctx, { username, content }) => {
-    await ctx.db.insert("messages", { username: username.trim().toLowerCase(), content });
+  args: {
+    username: v.string(),
+    content: v.string(),
+    image: v.optional(v.string()),
+  },
+  handler: async (ctx, { username, content, image }) => {
+    await ctx.db.insert("messages", {
+      username: username.trim().toLowerCase(),
+      content: filterProfanity(content),
+      image,
+    });
   },
 });
 
-// Owner power: Delete a single message
 export const deleteMessage = mutation({
   args: { caller: v.string(), id: v.id("messages") },
   handler: async (ctx, { caller, id }) => {
-    if (caller.trim().toLowerCase() !== OWNER_USER) {
-      throw new Error("Only turtlefun121 can delete messages!");
+    const msg = await ctx.db.get(id);
+    if (!msg) return;
+    const cleanCaller = caller.trim().toLowerCase();
+    if (cleanCaller !== OWNER_USER && msg.username !== cleanCaller) {
+      throw new Error("You can only delete your own messages!");
     }
     await ctx.db.delete(id);
   },
 });
 
-// Owner power: Clear all chat messages
 export const clearChat = mutation({
   args: { caller: v.string() },
   handler: async (ctx, { caller }) => {
@@ -116,14 +133,12 @@ export const clearChat = mutation({
   },
 });
 
-// Get all shared drawing strokes
 export const getStrokes = query({
   handler: async (ctx) => {
     return await ctx.db.query("strokes").collect();
   },
 });
 
-// Add a drawing stroke
 export const addStroke = mutation({
   args: {
     x0: v.number(),
@@ -138,16 +153,93 @@ export const addStroke = mutation({
   },
 });
 
-// Owner power: Clear the drawing board
+// Track who is currently viewing the drawing board & their clear votes
+export const pingDrawBoard = mutation({
+  args: { username: v.string(), active: v.boolean() },
+  handler: async (ctx, { username, active }) => {
+    const clean = username.trim().toLowerCase();
+    const existing = await ctx.db
+      .query("draw_presence")
+      .filter((q) => q.eq(q.field("username"), clean))
+      .first();
+    if (!active) {
+      if (existing) await ctx.db.delete(existing._id);
+      return;
+    }
+    if (existing) {
+      await ctx.db.patch(existing._id, { lastSeen: Date.now() });
+    } else {
+      await ctx.db.insert("draw_presence", { username: clean, lastSeen: Date.now(), voted: false });
+    }
+  },
+});
+
+export const getDrawVoteStatus = query({
+  handler: async (ctx) => {
+    const all = await ctx.db.query("draw_presence").collect();
+    const now = Date.now();
+    // Only count people active in the drawing tab within the last 12 seconds
+    const activeUsers = all.filter((p) => now - p.lastSeen < 12000);
+    const voters = activeUsers.filter((p) => p.voted).map((p) => p.username);
+    const needed = Math.floor(activeUsers.length / 2) + 1;
+    return {
+      activeCount: activeUsers.length,
+      voters,
+      needed: Math.max(1, needed),
+    };
+  },
+});
+
+export const toggleClearVote = mutation({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const clean = username.trim().toLowerCase();
+    const all = await ctx.db.query("draw_presence").collect();
+    const now = Date.now();
+    let me = all.find((p) => p.username === clean);
+
+    if (!me) {
+      const id = await ctx.db.insert("draw_presence", { username: clean, lastSeen: now, voted: true });
+      me = { _id: id, username: clean, lastSeen: now, voted: true };
+    } else {
+      const nextVote = !me.voted;
+      await ctx.db.patch(me._id, { lastSeen: now, voted: nextVote });
+      me.voted = nextVote;
+    }
+
+    const activeUsers = all.filter((p) => p.username === clean || now - p.lastSeen < 12000);
+    if (!activeUsers.some((p) => p.username === clean)) activeUsers.push(me);
+
+    const voteCount = activeUsers.filter((p) => (p.username === clean ? me.voted : p.voted)).length;
+    const needed = Math.max(1, Math.floor(activeUsers.length / 2) + 1);
+
+    // If majority voted yes, wipe the board and reset votes
+    if (voteCount >= needed) {
+      const strokes = await ctx.db.query("strokes").collect();
+      for (const s of strokes) {
+        await ctx.db.delete(s._id);
+      }
+      for (const p of all) {
+        await ctx.db.patch(p._id, { voted: false });
+      }
+    }
+  },
+});
+
+// Owner power: Instant force-clear without waiting for a vote
 export const clearBoard = mutation({
   args: { caller: v.string() },
   handler: async (ctx, { caller }) => {
     if (caller.trim().toLowerCase() !== OWNER_USER) {
-      throw new Error("Only turtlefun121 can clear the drawing board!");
+      throw new Error("Only turtlefun121 can force-clear the drawing board!");
     }
     const all = await ctx.db.query("strokes").collect();
     for (const s of all) {
       await ctx.db.delete(s._id);
+    }
+    const presence = await ctx.db.query("draw_presence").collect();
+    for (const p of presence) {
+      await ctx.db.patch(p._id, { voted: false });
     }
   },
 });
