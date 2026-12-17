@@ -115,16 +115,11 @@ export const getMessages = query({
   args: { room: v.optional(v.string()) },
   handler: async (ctx, { room }) => {
     const targetRoom = room || "general";
-    const msgs = await ctx.db
-      .query("messages")
-      .filter((q) =>
-        targetRoom === "general"
-          ? q.or(q.eq(q.field("room"), "general"), q.eq(q.field("room"), undefined))
-          : q.eq(q.field("room"), targetRoom)
-      )
-      .order("desc")
-      .take(60);
-    return msgs.reverse();
+    const all = await ctx.db.query("messages").order("desc").take(200);
+    const filtered = all.filter((m) =>
+      targetRoom === "general" ? !m.room || m.room === "general" : m.room === targetRoom
+    );
+    return filtered.slice(0, 60).reverse();
   },
 });
 
