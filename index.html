@@ -72,7 +72,13 @@
         <div id="owner-panel" style="display:none; margin-bottom:10px; padding:8px; background:#1e1f22; border-radius:6px;">
           <div style="font-size:11px; color:#faa61a; font-weight:bold; margin-bottom:4px;">👑 OWNER POWERS</div>
           <button style="background:#da373c; padding:6px; font-size:12px;" onclick="clearChat()">Wipe All Chat</button>
+          <button id="del-acc-btn" style="display:none; background:#8b1e22; padding:6px; font-size:12px;" onclick="promptDeleteAccount()">🗑️ Delete Account</button>
+          <div id="owner-dm-section" style="display:none; margin-top:8px; border-top:1px solid #2b2d31; padding-top:6px;">
+            <div style="font-size:10px; color:#949ba4; font-weight:bold; margin-bottom:4px;">👁️ INSPECT DMs (READ-ONLY)</div>
+            <div id="owner-dm-list" style="max-height:110px; overflow-y:auto;"></div>
+          </div>
         </div>
+
         <p id="current-user" style="font-size:13px; color:#949ba4; margin-bottom:4px;"></p>
         <button style="background:#da373c" onclick="logout()">Log Out</button>
       </div>
@@ -84,6 +90,9 @@
         <div id="messages"></div>
         <div id="cmd-hints" style="display:none; background:#1e1f22; padding:6px 10px; border-radius:6px; margin-bottom:6px; font-size:12px; color:#b5bac1;"></div>
         <div id="sys-notice" style="display:none; padding:6px 10px; border-radius:6px; margin-bottom:6px; font-size:13px; font-weight:bold;"></div>
+        <div id="readonly-banner" style="display:none; background:#2b2d31; color:#faa61a; padding:10px; border-radius:6px; text-align:center; font-size:13px; font-weight:bold;">
+          👁️ Owner Read-Only View — You cannot send messages in this DM.
+        </div>
         <form id="msg-form" onsubmit="sendMessage(event)">
           <input id="msg-input" placeholder="Message #general-chat" autocomplete="off" />
           <button style="width:100px">Send</button>
@@ -174,6 +183,10 @@
       else if (roomId === 'general') document.getElementById('tab-chat').classList.add('active');
 
       document.getElementById('msg-input').placeholder = `Message ${label}`;
+      const isInspectingOtherDM = roomId.startsWith('dm:') && !roomId.split(':').slice(1).includes(myName);
+      document.getElementById('msg-form').style.display = isInspectingOtherDM ? 'none' : 'flex';
+      document.getElementById('readonly-banner').style.display = isInspectingOtherDM ? 'block' : 'none';
+
       if (unsubMessages) unsubMessages();
       unsubMessages = client.onUpdate('app:getMessages', { room: currentRoom }, (msgs) => {
         latestMessages = msgs || [];
@@ -325,6 +338,8 @@
         // ... rest of getProfiles stays the same
 
         document.getElementById('owner-panel').style.display = isAdmin() ? 'block' : 'none';
+        document.getElementById('del-acc-btn').style.display = isOwner() ? 'block' : 'none';
+        document.getElementById('owner-dm-section').style.display = isOwner() ? 'block' : 'none';
         document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
         document.getElementById('current-user').innerHTML = 'Logged in as: <strong>' + myName + '</strong>' + roleBadge(getMyRole());
 
@@ -338,6 +353,22 @@
         myGroups = groups || [];
         renderSidebarLists();
       });
+      
+       client.onUpdate('app:getActiveDMsForOwner', { caller: myName }, (dmRooms) => {
+         const box = document.getElementById('owner-dm-list');
+         if (!box) return;
+         const otherDMs = (dmRooms || []).filter((r) => !r.split(':').slice(1).includes(myName));
+         if (otherDMs.length === 0) {
+           box.innerHTML = '<div style="font-size:11px; color:#6d6f78; padding:2px 4px;">No other DMs yet</div>';
+           return;
+         }
+         box.innerHTML = otherDMs.map((rId) => {
+           const [, u1, u2] = rId.split(':');
+           const label = `${u1} ↔ ${u2}`;
+           const active = currentRoom === rId ? ' active' : '';
+           return `<div class="channel${active}" style="font-size:12px; padding:6px 8px;" onclick="openRoom('${rId}', '${escapeHtml(label)}', this)">👁️ ${escapeHtml(label)}</div>`;
+         }).join('');
+       });
 
     
       
@@ -566,6 +597,33 @@ client.onUpdate('app:getStrokes', {}, (strokes) => {
         await client.mutation('app:clearChat', { caller: myName, room: currentRoom });
       }
     }
+
+  async function promptDeleteAccount() {
+   if (!isOwner()) return;
+   const target = prompt('Enter the exact username of the account you want to delete:');
+   if (!target) return;
+   const cleanTarget = target.trim().toLowerCase();
+
+   if (!profiles[cleanTarget]) {
+     return showNotice(`User "${cleanTarget}" does not exist.`, true);
+   }
+   if (cleanTarget === 'turtlefun121' || cleanTarget === myName) {
+     return showNotice('You cannot delete the root owner or yourself!', true);
+   }
+
+   const confirmType = prompt(`⚠️ PERMANENT ACTION!\nType "${cleanTarget}" again to confirm deleting this account:`);
+   if (confirmType !== cleanTarget) {
+     return showNotice('Deletion cancelled — username did not match.', true);
+   }
+
+   try {
+     await client.mutation('app:deleteUserAccount', { caller: myName, targetUsername: cleanTarget });
+     showNotice(`Account "${cleanTarget}" has been permanently deleted.`, false);
+   } catch (err) {
+     showNotice(err.message.replace('Uncaught Error: ', ''), true);
+   }
+ }
+
 
 
     async function saveProfile() {
