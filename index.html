@@ -382,8 +382,13 @@
         return;
       }
 
-            await client.mutation('app:sendMessage', { username: myName, content: text, room: currentRoom });
+       try {
+        await client.mutation('app:sendMessage', { username: myName, content: text, room: currentRoom });
+      } catch (err) {
+        showNotice(err.message.replace('Uncaught Error: ', ''), true);
+      }
     }
+
 
 
     document.getElementById('msg-input').addEventListener('input', (e) => {
