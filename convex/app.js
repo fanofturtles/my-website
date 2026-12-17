@@ -367,7 +367,7 @@ export const getOnlineUsers = query({
     const all = await ctx.db.query("online_presence").collect();
     const now = Date.now();
     return all
-      .filter((u) => now - u.lastSeen < 20000)
+      .filter((u) => now - u.lastSeen < 75000)
       .map((u) => u.username);
   },
 });
