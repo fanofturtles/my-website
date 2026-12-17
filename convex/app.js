@@ -339,3 +339,35 @@ export const getMyGroups = query({
     return all.filter((g) => g.members.includes(clean));
   },
 });
+
+export const pingOnline = mutation({
+  args: { username: v.string(), online: v.boolean() },
+  handler: async (ctx, { username, online }) => {
+    const clean = username.trim().toLowerCase();
+    const existing = await ctx.db
+      .query("online_presence")
+      .filter((q) => q.eq(q.field("username"), clean))
+      .first();
+
+    if (!online) {
+      if (existing) await ctx.db.delete(existing._id);
+      return;
+    }
+
+    if (existing) {
+      await ctx.db.patch(existing._id, { lastSeen: Date.now() });
+    } else {
+      await ctx.db.insert("online_presence", { username: clean, lastSeen: Date.now() });
+    }
+  },
+});
+
+export const getOnlineUsers = query({
+  handler: async (ctx) => {
+    const all = await ctx.db.query("online_presence").collect();
+    const now = Date.now();
+    return all
+      .filter((u) => now - u.lastSeen < 20000)
+      .map((u) => u.username);
+  },
+});
