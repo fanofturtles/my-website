@@ -157,15 +157,19 @@ export const deleteMessage = mutation({
 });
 
 export const clearChat = mutation({
-  args: { caller: v.string() },
-  handler: async (ctx, { caller }) => {
+  args: { caller: v.string(), room: v.optional(v.string()) },
+  handler: async (ctx, { caller, room }) => {
     const user = await ctx.db.query("users").filter((q) => q.eq(q.field("username"), caller.trim().toLowerCase())).first();
     const role = getEffectiveRole(user);
     if (role !== "owner" && role !== "admin") {
       throw new Error("Only Owners and Admins can clear the chat!");
     }
+    const targetRoom = room || "general";
     const all = await ctx.db.query("messages").collect();
-    for (const m of all) await ctx.db.delete(m._id);
+    for (const m of all) {
+      const inRoom = targetRoom === "general" ? !m.room || m.room === "general" : m.room === targetRoom;
+      if (inRoom) await ctx.db.delete(m._id);
+    }
   },
 });
 
