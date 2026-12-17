@@ -33,10 +33,10 @@
   <div id="auth-box">
     <h2>Friend Hangout</h2>
     <input id="username" placeholder="Username (e.g. alex)" />
-    <input id="password" type="password" placeholder="Password (min 6 chars)" />
-    <button onclick="login()">Log In</button>
-    <button style="background:#248046" onclick="signup()">Create Account</button>
-    <p id="auth-err" style="color:#faa61a; font-size:14px;">Connecting to server...</p>
+    <input id="password" type="password" placeholder="Password" />
+    <button onclick="doAuth('login')">Log In</button>
+    <button style="background:#248046" onclick="doAuth('signup')">Create Account</button>
+    <p id="auth-err" style="color:#faa61a; font-size:14px;">Connecting to Convex...</p>
   </div>
 
   <!-- MAIN DISCORD-STYLE APP -->
@@ -75,110 +75,91 @@
   </div>
 
   <script>
-    let sb;
-    let myName = '';
-    const toEmail = (u) => u.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com';
+    let client;
+    let myName = localStorage.getItem('hangout_user') || '';
 
-    // Try loading Supabase from multiple CDNs in case one is blocked
+    // Loads the Convex browser library safely
     const cdns = [
-      'https://' + 'cdn.' + 'jsdelivr.net/npm/@supabase/supabase-js@2',
-      'https://' + 'unpkg.com'
+      'https://' + 'cdn.' + 'jsdelivr.net/npm/convex@1.17.0/dist/browser.bundle.js',
+      'https://' + 'un' + 'https://pkg.com'
     ];
 
-    function loadSdk(index) {
+    function loadConvex(i) {
       const errBox = document.getElementById('auth-err');
-      if (index >= cdns.length) {
+      if (i >= cdns.length) {
         errBox.style.color = '#f23f43';
-        errBox.innerText = 'School Wi-Fi blocked external scripts (jsdelivr/unpkg). We can host the script inside your GitHub repo instead!';
+        errBox.innerText = 'Could not load Convex browser library.';
         return;
       }
       const s = document.createElement('script');
-      s.src = cdns[index];
+      s.src = cdns[i];
       s.onload = () => {
-        if (window.supabase) initApp();
-        else loadSdk(index + 1);
+        if (window.convex) initConvex();
+        else loadConvex(i + 1);
       };
-      s.onerror = () => loadSdk(index + 1);
+      s.onerror = () => loadConvex(i + 1);
       document.head.appendChild(s);
     }
 
-    loadSdk(0);
+    loadConvex(0);
 
-    function initApp() {
+    function initConvex() {
       const errBox = document.getElementById('auth-err');
       errBox.innerText = '';
       errBox.style.color = '#f23f43';
 
-      const projectRef = 'ieokvyromgydpneoehel';
-      const SUPABASE_URL = 'https://' + projectRef + '.supabase.co';
-      const SUPABASE_KEY = 'sb_publishable_GiB8oJ_SiNZuzU5FujPh4w_5iw0rRPS';
-      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      const CONVEX_URL = 'https://' + 'proper-magpie-752' + '.convex.cloud';
+      client = new window.convex.ConvexClient(CONVEX_URL);
 
-      sb.auth.getSession().then(({ data }) => {
-        if (data.session) startApp(data.session.user.email.split('@')[0]);
-      });
+      if (myName) startApp(myName);
     }
 
-    async function signup() {
+    async function doAuth(mode) {
       const errBox = document.getElementById('auth-err');
-      if (!sb) return;
-      errBox.innerText = 'Creating account...';
-      const u = document.getElementById('username').value;
+      if (!client) return;
+      const u = document.getElementById('username').value.trim();
       const p = document.getElementById('password').value;
+      if (!u || !p) { errBox.innerText = 'Enter both a username and password.'; return; }
 
-      if (!u.trim() || p.length < 6) {
-        errBox.innerText = 'Enter a username and a password (at least 6 characters).';
-        return;
-      }
-
-      const { data, error } = await sb.auth.signUp({ email: toEmail(u), password: p });
-      if (error) {
-        errBox.innerText = error.message;
-      } else if (!data.session) {
-        errBox.innerText = 'Account created, but "Confirm email" is still ON in your Supabase settings!';
-      } else {
-        startApp(u);
+      errBox.innerText = mode === 'signup' ? 'Creating account...' : 'Logging in...';
+      try {
+        const user = await client.mutation('app:' + mode, { username: u, password: p });
+        localStorage.setItem('hangout_user', user);
+        startApp(user);
+      } catch (err) {
+        errBox.innerText = err.message.replace('Uncaught Error: ', '');
       }
     }
 
-    async function login() {
-      const errBox = document.getElementById('auth-err');
-      if (!sb) return;
-      errBox.innerText = 'Logging in...';
-      const u = document.getElementById('username').value;
-      const p = document.getElementById('password').value;
-
-      const { error } = await sb.auth.signInWithPassword({ email: toEmail(u), password: p });
-      if (error) errBox.innerText = error.message;
-      else startApp(u);
-    }
-
-    async function logout() {
-      await sb.auth.signOut();
+    function logout() {
+      localStorage.removeItem('hangout_user');
       location.reload();
     }
 
-    async function startApp(username) {
-      myName = username.trim();
+    function startApp(username) {
+      myName = username;
       document.getElementById('auth-box').style.display = 'none';
       document.getElementById('app').style.display = 'flex';
       document.getElementById('current-user').innerText = 'Logged in as: ' + myName;
-      loadMessages();
-      setupRealtime();
-    }
 
-    async function loadMessages() {
-      const { data } = await sb.from('messages').select('*').order('id', { ascending: true }).limit(50);
-      if (data) data.forEach(addMsgToScreen);
-    }
+      // Live real-time subscription to chat messages
+      client.onUpdate('app:getMessages', {}, (msgs) => {
+        const box = document.getElementById('messages');
+        box.innerHTML = '';
+        msgs.forEach((m) => {
+          const div = document.createElement('div');
+          div.className = 'msg';
+          div.innerHTML = `<strong>${m.username}:</strong> <span>${m.content}</span>`;
+          box.appendChild(div);
+        });
+        box.scrollTop = box.scrollHeight;
+      });
 
-    function addMsgToScreen(m) {
-      const box = document.getElementById('messages');
-      const div = document.createElement('div');
-      div.className = 'msg';
-      div.innerHTML = `<strong>${m.username}:</strong> <span>${m.content}</span>`;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
+      // Live real-time subscription to drawing board
+      client.onUpdate('app:getStrokes', {}, (strokes) => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        strokes.forEach((s) => drawLine(s.x0, s.y0, s.x1, s.y1, s.color));
+      });
     }
 
     async function sendMessage(e) {
@@ -187,33 +168,14 @@
       if (!input.value.trim()) return;
       const text = input.value;
       input.value = '';
-      await sb.from('messages').insert([{ username: myName, content: text }]);
+      await client.mutation('app:sendMessage', { username: myName, content: text });
     }
 
     const canvas = document.getElementById('board');
     const ctx = canvas.getContext('2d');
     let drawing = false, lastX = 0, lastY = 0;
-    let roomChannel;
 
-    function setupRealtime() {
-      roomChannel = sb.channel('hangout-room');
-
-      roomChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
-        addMsgToScreen(payload.new);
-      });
-
-      roomChannel.on('broadcast', { event: 'draw' }, ({ payload }) => {
-        drawLine(payload.x0, payload.y0, payload.x1, payload.y1, payload.color, false);
-      });
-
-      roomChannel.on('broadcast', { event: 'clear' }, () => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      });
-
-      roomChannel.subscribe();
-    }
-
-    function drawLine(x0, y0, x1, y1, color, emit) {
+    function drawLine(x0, y0, x1, y1, color) {
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
@@ -221,9 +183,6 @@
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
       ctx.stroke();
-      if (emit && roomChannel) {
-        roomChannel.send({ type: 'broadcast', event: 'draw', payload: { x0, y0, x1, y1, color } });
-      }
     }
 
     canvas.addEventListener('pointerdown', (e) => { drawing = true; [lastX, lastY] = [e.offsetX, e.offsetY]; });
@@ -232,13 +191,14 @@
     canvas.addEventListener('pointermove', (e) => {
       if (!drawing) return;
       const color = document.getElementById('color-picker').value;
-      drawLine(lastX, lastY, e.offsetX, e.offsetY, color, true);
-      [lastX, lastY] = [e.offsetX, e.offsetY];
+      const x1 = e.offsetX, y1 = e.offsetY;
+      drawLine(lastX, lastY, x1, y1, color);
+      client.mutation('app:addStroke', { x0: lastX, y0: lastY, x1, y1, color });
+      [lastX, lastY] = [x1, y1];
     });
 
-    function clearCanvas() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (roomChannel) roomChannel.send({ type: 'broadcast', event: 'clear' });
+    async function clearCanvas() {
+      await client.mutation('app:clearBoard', {});
     }
 
     function switchTab(tab) {
