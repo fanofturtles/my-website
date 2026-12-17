@@ -71,6 +71,8 @@
       <!-- CHAT SECTION -->
       <div id="chat-view">
         <div id="messages"></div>
+        <div id="cmd-hints" style="display:none; background:#1e1f22; padding:6px 10px; border-radius:6px; margin-bottom:6px; font-size:12px; color:#b5bac1;"></div>
+        <div id="sys-notice" style="display:none; padding:6px 10px; border-radius:6px; margin-bottom:6px; font-size:13px; font-weight:bold;"></div>
         <form id="msg-form" onsubmit="sendMessage(event)">
           <input id="msg-input" placeholder="Message #general-chat" autocomplete="off" />
           <button style="width:100px">Send</button>
@@ -274,14 +276,84 @@
       return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
+        function showNotice(text, isError = false) {
+      const box = document.getElementById('sys-notice');
+      box.style.display = 'block';
+      box.style.background = isError ? '#3f2428' : '#1e3a29';
+      box.style.color = isError ? '#f23f43' : '#23a55a';
+      box.innerText = (isError ? '❌ ' : '✅ ') + text;
+      clearTimeout(window.noticeTimer);
+      window.noticeTimer = setTimeout(() => (box.style.display = 'none'), 4000);
+    }
+
     async function sendMessage(e) {
       e.preventDefault();
       const input = document.getElementById('msg-input');
-      if (!input.value.trim()) return;
-      const text = input.value;
+      const text = input.value.trim();
+      if (!text) return;
       input.value = '';
+      document.getElementById('cmd-hints').style.display = 'none';
+
+      if (text.startsWith('/')) {
+        const parts = text.split(/\s+/);
+        if (parts[0].toLowerCase() !== '/role') {
+          return showNotice(`Unknown command "${parts[0]}". Try: /role username admin`, true);
+        }
+        const [, targetUsername, rawRole] = parts;
+        const roleMap = { owner: 'owner', admin: 'admin', mod: 'moderator', moderator: 'moderator', member: 'member' };
+        const newRole = roleMap[(rawRole || '').toLowerCase()];
+
+        if (!targetUsername || !newRole) {
+          return showNotice('Usage: /role <username> <owner | admin | moderator | member>', true);
+        }
+        try {
+          await client.mutation('app:setUserRole', { caller: myName, targetUsername, newRole });
+          showNotice(`Success! ${targetUsername.toLowerCase()} is now ${newRole.toUpperCase()}.`, false);
+        } catch (err) {
+          showNotice(err.message.replace('Uncaught Error: ', ''), true);
+        }
+        return;
+      }
+
       await client.mutation('app:sendMessage', { username: myName, content: text });
     }
+
+    document.getElementById('msg-input').addEventListener('input', (e) => {
+      const val = e.target.value;
+      const hints = document.getElementById('cmd-hints');
+      if (!val.startsWith('/') || !isOwner()) { hints.style.display = 'none'; return; }
+
+      const parts = val.split(/\s+/);
+      let items = [];
+
+      if (parts.length === 1) {
+        items = ['/role '];
+      } else if (parts[0].toLowerCase() === '/role' && parts.length === 2) {
+        const typed = parts[1].toLowerCase();
+        items = Object.keys(profiles)
+          .filter((u) => u !== 'turtlefun121' && u.startsWith(typed))
+          .map((u) => `/role ${u} `);
+      } else if (parts[0].toLowerCase() === '/role' && parts.length === 3) {
+        const typedRole = parts[2].toLowerCase();
+        items = ['owner', 'admin', 'moderator', 'member']
+          .filter((r) => r.startsWith(typedRole))
+          .map((r) => `/role ${parts[1]} ${r}`);
+      }
+
+      if (items.length === 0) { hints.style.display = 'none'; return; }
+      hints.style.display = 'block';
+      hints.innerHTML = '💡 Suggestions: ' + items.map((cmd) =>
+        `<span style="background:#2b2d31; color:white; padding:2px 7px; border-radius:4px; margin-right:6px; cursor:pointer;" onclick="applyHint('${escapeHtml(cmd)}')">${escapeHtml(cmd.trim())}</span>`
+      ).join('');
+    });
+
+    function applyHint(cmd) {
+      const input = document.getElementById('msg-input');
+      input.value = cmd;
+      input.focus();
+      input.dispatchEvent(new Event('input'));
+    }
+
 
     async function deleteMsg(id) {
       await client.mutation('app:deleteMessage', { caller: myName, id });
