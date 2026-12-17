@@ -7,24 +7,32 @@
     * { box-sizing: border-box; font-family: sans-serif; }
     body { margin: 0; background: #313338; color: #dbdee1; display: flex; height: 100vh; }
     #auth-box { margin: auto; background: #2b2d31; padding: 30px; border-radius: 8px; width: 320px; text-align: center; }
-    input, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 5px; border: none; }
-    input { background: #1e1f22; color: white; }
+    input, button, select { width: 100%; padding: 10px; margin: 8px 0; border-radius: 5px; border: none; }
+    input, select { background: #1e1f22; color: white; }
     button { background: #5865f2; color: white; font-weight: bold; cursor: pointer; }
     button:hover { background: #4752c4; }
     #app { display: none; width: 100%; height: 100%; }
-    #sidebar { width: 200px; background: #2b2d31; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; }
+    #sidebar { width: 220px; background: #2b2d31; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; }
     .channel { padding: 10px; border-radius: 5px; cursor: pointer; margin-bottom: 5px; }
     .channel:hover, .active { background: #404249; color: white; }
-    #main { flex: 1; display: flex; flex-direction: column; }
-    #chat-view, #draw-view { flex: 1; display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
-    #draw-view { display: none; }
+    #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    #chat-view, #draw-view, #profile-view { flex: 1; display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
+    #draw-view, #profile-view { display: none; }
     #messages { flex: 1; overflow-y: auto; margin-bottom: 10px; }
-    .msg { margin-bottom: 10px; }
-    .msg strong { color: #fff; margin-right: 8px; }
+    .msg { margin-bottom: 12px; display: flex; align-items: flex-start; gap: 10px; padding: 4px 6px; border-radius: 6px; }
+    .msg:hover { background: #2e3035; }
+    .avatar-circle { width: 34px; height: 34px; border-radius: 50%; background: #1e1f22; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+    .msg-body { flex: 1; }
+    .owner-badge { background: #faa61a; color: #1e1f22; font-size: 10px; font-weight: bold; padding: 2px 5px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
+    .bio-tag { font-size: 11px; color: #949ba4; margin-left: 8px; }
+    .del-btn { background: transparent; color: #f23f43; width: auto; padding: 2px 6px; margin: 0; font-size: 12px; }
+    .del-btn:hover { background: #3f2428; }
     #msg-form { display: flex; gap: 10px; }
-    canvas { background: white; border-radius: 8px; cursor: crosshair; touch-action: none; }
-    .toolbar { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
-    .toolbar button { width: auto; padding: 6px 14px; }
+    canvas { background: white; border-radius: 8px; cursor: crosshair; touch-action: none; max-width: 100%; height: auto; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+    .toolbar button { width: auto; padding: 6px 14px; margin: 0; }
+    .profile-card { background: #2b2d31; padding: 24px; border-radius: 8px; max-width: 400px; }
+    label { font-size: 13px; color: #b5bac1; display: block; margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -32,7 +40,7 @@
   <!-- LOGIN / SIGNUP SCREEN -->
   <div id="auth-box">
     <h2>Friend Hangout</h2>
-    <input id="username" placeholder="Username (e.g. alex)" />
+    <input id="username" placeholder="Username (e.g. turtlefun121)" />
     <input id="password" type="password" placeholder="Password" />
     <button onclick="doAuth('login')">Log In</button>
     <button style="background:#248046" onclick="doAuth('signup')">Create Account</button>
@@ -46,9 +54,14 @@
         <h3># Hangout</h3>
         <div class="channel active" id="tab-chat" onclick="switchTab('chat')"># general-chat</div>
         <div class="channel" id="tab-draw" onclick="switchTab('draw')">🎨 drawing-board</div>
+        <div class="channel" id="tab-profile" onclick="switchTab('profile')">👤 my-profile</div>
       </div>
       <div>
-        <p id="current-user" style="font-size:13px; color:#949ba4;"></p>
+        <div id="owner-panel" style="display:none; margin-bottom:10px; padding:8px; background:#1e1f22; border-radius:6px;">
+          <div style="font-size:11px; color:#faa61a; font-weight:bold; margin-bottom:4px;">👑 OWNER POWERS</div>
+          <button style="background:#da373c; padding:6px; font-size:12px;" onclick="clearChat()">Wipe All Chat</button>
+        </div>
+        <p id="current-user" style="font-size:13px; color:#949ba4; margin-bottom:4px;"></p>
         <button style="background:#da373c" onclick="logout()">Log Out</button>
       </div>
     </div>
@@ -66,19 +79,41 @@
       <!-- DRAWING SECTION -->
       <div id="draw-view">
         <div class="toolbar">
-          <input type="color" id="color-picker" value="#000000" style="width:50px; padding:2px;" />
-          <button onclick="clearCanvas()">Clear Board</button>
+          <input type="color" id="color-picker" value="#000000" style="width:45px; height:34px; padding:2px; margin:0;" />
+          <button style="background:#404249;" onclick="setEraser()">Eraser</button>
+          <span style="font-size:13px;">Size:</span>
+          <input type="range" id="brush-size" min="2" max="20" value="3" style="width:100px; margin:0;" />
+          <button id="clear-board-btn" style="display:none; background:#da373c;" onclick="clearCanvas()">👑 Clear Board</button>
         </div>
         <canvas id="board" width="800" height="500"></canvas>
       </div>
+
+      <!-- PROFILE SECTION -->
+      <div id="profile-view">
+        <div class="profile-card">
+          <h3 style="margin-top:0;">Edit Your Profile</h3>
+          <label>Avatar Emoji (paste any emoji)</label>
+          <input id="prof-avatar" maxlength="4" placeholder="😎" />
+
+          <label>Username Color</label>
+          <input type="color" id="prof-color" value="#ffffff" style="height:40px; padding:2px;" />
+
+          <label>Short Status / Bio</label>
+          <input id="prof-bio" maxlength="80" placeholder="What are you up to?" />
+
+          <button style="background:#248046; margin-top:15px;" onclick="saveProfile()">Save Profile</button>
+          <p id="prof-status" style="color:#23a55a; font-size:13px;"></p>
+        </div>
+      </div>
     </div>
   </div>
-
   <script>
     let client;
     let myName = localStorage.getItem('hangout_user') || '';
+    let profiles = {};
+    let latestMessages = [];
+    const isOwner = () => myName.toLowerCase() === 'turtlefun121';
 
-    // Loads the Convex browser library safely
     const cdns = [
       'https://' + 'cdn.' + 'jsdelivr.net/npm/convex@1.17.0/dist/browser.bundle.js',
       'https://' + 'un' + 'https://pkg.com'
@@ -108,7 +143,7 @@
       errBox.innerText = '';
       errBox.style.color = '#f23f43';
 
-      const CONVEX_URL = 'https://' + 'proper-magpie-752' + '.convex.cloud';
+      const CONVEX_URL = 'https://' + 'proper-magpie-752' + '.convex.' + 'cloud';
       client = new window.convex.ConvexClient(CONVEX_URL);
 
       if (myName) startApp(myName);
@@ -117,7 +152,7 @@
     async function doAuth(mode) {
       const errBox = document.getElementById('auth-err');
       if (!client) return;
-      const u = document.getElementById('username').value.trim();
+      const u = document.getElementById('username').value.trim().toLowerCase();
       const p = document.getElementById('password').value;
       if (!u || !p) { errBox.innerText = 'Enter both a username and password.'; return; }
 
@@ -137,29 +172,64 @@
     }
 
     function startApp(username) {
-      myName = username;
+      myName = username.toLowerCase();
       document.getElementById('auth-box').style.display = 'none';
       document.getElementById('app').style.display = 'flex';
-      document.getElementById('current-user').innerText = 'Logged in as: ' + myName;
+      document.getElementById('current-user').innerHTML =
+        'Logged in as: <strong>' + myName + '</strong>' + (isOwner() ? ' <span class="owner-badge">OWNER</span>' : '');
 
-      // Live real-time subscription to chat messages
-      client.onUpdate('app:getMessages', {}, (msgs) => {
-        const box = document.getElementById('messages');
-        box.innerHTML = '';
-        msgs.forEach((m) => {
-          const div = document.createElement('div');
-          div.className = 'msg';
-          div.innerHTML = `<strong>${m.username}:</strong> <span>${m.content}</span>`;
-          box.appendChild(div);
-        });
-        box.scrollTop = box.scrollHeight;
+      if (isOwner()) {
+        document.getElementById('owner-panel').style.display = 'block';
+        document.getElementById('clear-board-btn').style.display = 'inline-block';
+      }
+
+      client.onUpdate('app:getProfiles', {}, (profMap) => {
+        profiles = profMap || {};
+        const me = profiles[myName];
+        if (me) {
+          document.getElementById('prof-avatar').value = me.avatar || '😎';
+          document.getElementById('prof-color').value = me.color || '#ffffff';
+          document.getElementById('prof-bio').value = me.bio || '';
+        }
+        renderMessages();
       });
 
-      // Live real-time subscription to drawing board
+      client.onUpdate('app:getMessages', {}, (msgs) => {
+        latestMessages = msgs || [];
+        renderMessages();
+      });
+
       client.onUpdate('app:getStrokes', {}, (strokes) => {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        strokes.forEach((s) => drawLine(s.x0, s.y0, s.x1, s.y1, s.color));
+        strokes.forEach((s) => drawLine(s.x0, s.y0, s.x1, s.y1, s.color, s.size || 3));
       });
+    }
+
+    function renderMessages() {
+      const box = document.getElementById('messages');
+      box.innerHTML = '';
+      latestMessages.forEach((m) => {
+        const p = profiles[m.username] || { color: '#ffffff', avatar: '😎', bio: '', isOwner: m.username === 'turtlefun121' };
+        const div = document.createElement('div');
+        div.className = 'msg';
+
+        const ownerTag = p.isOwner ? '<span class="owner-badge">OWNER</span>' : '';
+        const bioTag = p.bio ? '<span class="bio-tag">"' + escapeHtml(p.bio) + '"</span>' : '';
+        const delBtn = isOwner() ? '<button class="del-btn" title="Delete message" onclick="deleteMsg(\'' + m._id + '\')">🗑️</button>' : '';
+
+        div.innerHTML =
+          '<div class="avatar-circle">' + escapeHtml(p.avatar) + '</div>' +
+          '<div class="msg-body">' +
+            '<div><strong style="color:' + p.color + '">' + escapeHtml(m.username) + '</strong>' + ownerTag + bioTag + '</div>' +
+            '<div style="margin-top:3px;">' + escapeHtml(m.content) + '</div>' +
+          '</div>' + delBtn;
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
     async function sendMessage(e) {
@@ -171,41 +241,90 @@
       await client.mutation('app:sendMessage', { username: myName, content: text });
     }
 
+    async function deleteMsg(id) {
+      await client.mutation('app:deleteMessage', { caller: myName, id });
+    }
+
+    async function clearChat() {
+      if (confirm('Delete ALL chat messages for everyone?')) {
+        await client.mutation('app:clearChat', { caller: myName });
+      }
+    }
+
+    async function saveProfile() {
+      const avatar = document.getElementById('prof-avatar').value;
+      const color = document.getElementById('prof-color').value;
+      const bio = document.getElementById('prof-bio').value;
+      await client.mutation('app:updateProfile', { username: myName, avatar, color, bio });
+      const status = document.getElementById('prof-status');
+      status.innerText = 'Profile saved!';
+      setTimeout(() => (status.innerText = ''), 2500);
+    }
+
     const canvas = document.getElementById('board');
     const ctx = canvas.getContext('2d');
     let drawing = false, lastX = 0, lastY = 0;
+    let strokeBatch = [];
 
-    function drawLine(x0, y0, x1, y1, color) {
+    function getCanvasPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return [
+        (e.clientX - rect.left) * (canvas.width / rect.width),
+        (e.clientY - rect.top) * (canvas.height / rect.height)
+      ];
+    }
+
+    function drawLine(x0, y0, x1, y1, color, size) {
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = size;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
 
-    canvas.addEventListener('pointerdown', (e) => { drawing = true; [lastX, lastY] = [e.offsetX, e.offsetY]; });
-    canvas.addEventListener('pointerup', () => drawing = false);
-    canvas.addEventListener('pointerout', () => drawing = false);
+    function flushStrokes() {
+      if (strokeBatch.length === 0) return;
+      const toSend = [...strokeBatch];
+      strokeBatch = [];
+      toSend.forEach((s) => client.mutation('app:addStroke', s));
+    }
+
+    function setEraser() {
+      document.getElementById('color-picker').value = '#ffffff';
+      document.getElementById('brush-size').value = 14;
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      drawing = true;
+      [lastX, lastY] = getCanvasPos(e);
+    });
+    canvas.addEventListener('pointerup', () => { drawing = false; flushStrokes(); });
+    canvas.addEventListener('pointerout', () => { if (drawing) { drawing = false; flushStrokes(); } });
     canvas.addEventListener('pointermove', (e) => {
       if (!drawing) return;
       const color = document.getElementById('color-picker').value;
-      const x1 = e.offsetX, y1 = e.offsetY;
-      drawLine(lastX, lastY, x1, y1, color);
-      client.mutation('app:addStroke', { x0: lastX, y0: lastY, x1, y1, color });
+      const size = Number(document.getElementById('brush-size').value);
+      const [x1, y1] = getCanvasPos(e);
+      drawLine(lastX, lastY, x1, y1, color, size);
+      strokeBatch.push({ x0: lastX, y0: lastY, x1, y1, color, size });
       [lastX, lastY] = [x1, y1];
+      if (strokeBatch.length >= 15) flushStrokes();
     });
 
     async function clearCanvas() {
-      await client.mutation('app:clearBoard', {});
+      strokeBatch = [];
+      await client.mutation('app:clearBoard', { caller: myName });
     }
 
     function switchTab(tab) {
       document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
       document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
+      document.getElementById('profile-view').style.display = tab === 'profile' ? 'flex' : 'none';
       document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
       document.getElementById('tab-draw').classList.toggle('active', tab === 'draw');
+      document.getElementById('tab-profile').classList.toggle('active', tab === 'profile');
     }
   </script>
 </body>
