@@ -92,6 +92,7 @@
         <div class="toolbar">
           <input type="color" id="color-picker" value="#000000" style="width:45px; height:34px; padding:2px; margin:0;" />
           <button style="background:#404249;" onclick="setEraser()">Eraser</button>
+          <button style="background:#404249;" onclick="undoLastStroke()" title="Ctrl+Z">↩️ Undo</button>
           <span style="font-size:13px;">Size:</span>
           <input type="range" id="brush-size" min="2" max="20" value="3" style="width:85px; margin:0;" />
           <button style="background:#248046;" onclick="downloadDrawing()">💾 Save PNG</button>
@@ -131,7 +132,10 @@
     let currentRoom = 'general';
     let unsubMessages = null;
     let myGroups = [];
-    
+    let renderedStrokeIds = new Set();
+    let serverStrokes = [];
+    let currentStroke = null;
+
         function openRoom(roomId, label, el) {
       currentRoom = roomId;
       latestMessages = [];
@@ -293,10 +297,7 @@
         renderSidebarLists();
       });
 
-      // 1. Inside startApp(username), replace client.onUpdate('app:getStrokes', ...) with:
-      let renderedStrokeIds = new Set();
-      let serverStrokes = [];
-      let currentStroke = null;
+    
       
       client.onUpdate('app:getStrokes', {}, (strokes) => {
         serverStrokes = strokes || [];
@@ -577,6 +578,11 @@ function flushStrokes(keepAnchor = false) {
   client.mutation('app:addStrokeBatch', payload);
 }
 
+function setEraser() {
+  document.getElementById('color-picker').value = '#ffffff';
+  document.getElementById('brush-size').value = 16;
+}
+    
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   drawing = true;
@@ -586,6 +592,20 @@ canvas.addEventListener('pointerdown', (e) => {
   const size = Number(document.getElementById('brush-size').value);
   currentStroke = { points: [pt, { x: pt.x + 0.1, y: pt.y }], color, size };
   drawPolyline(currentStroke.points, color, size);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!drawing || !currentStroke) return;
+  const pt = getCanvasPos(e);
+  const prev = currentStroke.points[currentStroke.points.length - 1];
+  if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
+
+  currentStroke.points.push(pt);
+  drawPolyline([prev, pt], currentStroke.color, currentStroke.size);
+
+  if (currentStroke.points.length >= 45) {
+    flushStrokes(true);
+  }
 });
 
 async function undoLastStroke() {
@@ -619,6 +639,20 @@ window.addEventListener('keydown', (e) => {
       currentStroke = null;
       await client.mutation('app:clearBoard', { caller: myName });
     }
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
+  document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
+  document.getElementById('profile-view').style.display = tab === 'profile' ? 'flex' : 'none';
+  document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
+  document.getElementById('tab-draw').classList.toggle('active', tab === 'draw');
+  document.getElementById('tab-profile').classList.toggle('active', tab === 'profile');
+
+  if (client && myName) {
+    client.mutation('app:pingDrawBoard', { username: myName, active: tab === 'draw' });
+  }
+}
 
   </script>
 </body>
