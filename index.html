@@ -19,6 +19,7 @@
     #main { flex: 1; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
     #chat-view, #draw-view, #profile-view, #owner-view { flex: 1; display: flex; flex-direction: column; padding: 20px; overflow: hidden; }
     #draw-view, #profile-view, #owner-view { display: none; }
+    #messages { flex: 1; overflow-y: auto; margin-bottom: 10px; }
 
     .msg { margin-bottom: 12px; display: flex; align-items: flex-start; gap: 10px; padding: 4px 6px; border-radius: 6px; }
     .msg:hover { background: #2e3035; }
@@ -75,20 +76,6 @@
       <div id="sidebar-bottom">
         <p id="current-user" style="font-size:13px; color:#949ba4; margin:0 0 6px;"></p>
         <button style="background:#da373c; margin:0;" onclick="logout()">Log Out</button>
-      </div>
-    </div>
-        <div id="owner-panel" style="display:none; margin-bottom:10px; padding:8px; background:#1e1f22; border-radius:6px;">
-          <div style="font-size:11px; color:#faa61a; font-weight:bold; margin-bottom:4px;">👑 OWNER POWERS</div>
-          <button style="background:#da373c; padding:6px; font-size:12px;" onclick="clearChat()">Wipe All Chat</button>
-          <button id="del-acc-btn" style="display:none; background:#8b1e22; padding:6px; font-size:12px;" onclick="promptDeleteAccount()">🗑️ Delete Account</button>
-          <div id="owner-dm-section" style="display:none; margin-top:8px; border-top:1px solid #2b2d31; padding-top:6px;">
-            <div style="font-size:10px; color:#949ba4; font-weight:bold; margin-bottom:4px;">👁️ INSPECT DMs (READ-ONLY)</div>
-            <div id="owner-dm-list" style="max-height:110px; overflow-y:auto;"></div>
-          </div>
-        </div>
-
-        <p id="current-user" style="font-size:13px; color:#949ba4; margin-bottom:4px;"></p>
-        <button style="background:#da373c" onclick="logout()">Log Out</button>
       </div>
     </div>
 
@@ -346,10 +333,7 @@
       document.getElementById('current-user').innerHTML =
         'Logged in as: <strong>' + myName + '</strong>' + (isOwner() ? ' <span class="owner-badge">OWNER</span>' : '');
 
-      if (isOwner()) {
-        document.getElementById('owner-panel').style.display = 'block';
-        document.getElementById('clear-board-btn').style.display = 'inline-block';
-      }
+      
 
                   client.onUpdate('app:getProfiles', {}, (profMap) => {
         profiles = profMap || {};
@@ -371,6 +355,8 @@
          document.getElementById('tab-owner').style.display = isAdmin() ? 'block' : 'none';
          document.getElementById('del-acc-btn').style.display = isOwner() ? 'block' : 'none';
          document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
+         document.getElementById('current-user').innerHTML = 'Logged in as: <strong>' + myName + '</strong>' + roleBadge(getMyRole());
+
 
 
         renderSidebarLists();
