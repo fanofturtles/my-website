@@ -550,54 +550,57 @@
       }
     }
     
-    function flushStrokes(keepAnchor = false) {
-      if (!currentStroke || currentStroke.points.length < 2) {
-        if (!keepAnchor) currentStroke = null;
-        return;
-      }
-      const payload = {
-        points: currentStroke.points,
-        color: currentStroke.color,
-        size: currentStroke.size
-      };
-      if (keepAnchor) {
-        const lastPt = currentStroke.points[currentStroke.points.length - 1];
-        currentStroke.points = [lastPt];
-      } else {
-        currentStroke = null;
-      }
-      client.mutation('app:addStrokeBatch', payload);
+    let activeStrokeId = null;
+
+function flushStrokes(keepAnchor = false) {
+  if (!currentStroke || currentStroke.points.length < 2) {
+    if (!keepAnchor) {
+      currentStroke = null;
+      activeStrokeId = null;
     }
-    
-    function setEraser() {
-      document.getElementById('color-picker').value = '#ffffff';
-      document.getElementById('brush-size').value = 16;
-    }
-    
-    canvas.addEventListener('pointerdown', (e) => {
-      canvas.setPointerCapture(e.pointerId);
-      drawing = true;
-      const pt = getCanvasPos(e);
-      const color = document.getElementById('color-picker').value;
-      const size = Number(document.getElementById('brush-size').value);
-      currentStroke = { points: [pt, { x: pt.x + 0.1, y: pt.y }], color, size };
-      drawPolyline(currentStroke.points, color, size);
-    });
-    
-    canvas.addEventListener('pointermove', (e) => {
-      if (!drawing || !currentStroke) return;
-      const pt = getCanvasPos(e);
-      const prev = currentStroke.points[currentStroke.points.length - 1];
-      // Skip tiny sub-pixel jitters to keep payloads small and smooth
-      if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
-    
-      currentStroke.points.push(pt);
-      drawPolyline([prev, pt], currentStroke.color, currentStroke.size);
-    
-      if (currentStroke.points.length >= 45) {
-        flushStrokes(true);
-      }
-    });
+    return;
+  }
+  const payload = {
+    username: myName,
+    strokeId: activeStrokeId,
+    points: currentStroke.points,
+    color: currentStroke.color,
+    size: currentStroke.size
+  };
+  if (keepAnchor) {
+    const lastPt = currentStroke.points[currentStroke.points.length - 1];
+    currentStroke.points = [lastPt];
+  } else {
+    currentStroke = null;
+    activeStrokeId = null;
+  }
+  client.mutation('app:addStrokeBatch', payload);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  drawing = true;
+  activeStrokeId = myName + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  const pt = getCanvasPos(e);
+  const color = document.getElementById('color-picker').value;
+  const size = Number(document.getElementById('brush-size').value);
+  currentStroke = { points: [pt, { x: pt.x + 0.1, y: pt.y }], color, size };
+  drawPolyline(currentStroke.points, color, size);
+});
+
+async function undoLastStroke() {
+  if (!client || !myName) return;
+  await client.mutation('app:undoLastStroke', { username: myName });
+}
+
+// Optional: Keyboard shortcut (Ctrl+Z or Cmd+Z) while on the drawing tab
+window.addEventListener('keydown', (e) => {
+  if (currentTab === 'draw' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    undoLastStroke();
+  }
+});
+
     
     function stopDrawing() {
       if (!drawing) return;
