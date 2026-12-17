@@ -23,14 +23,15 @@
     .msg:hover { background: #2e3035; }
     .avatar-circle { width: 34px; height: 34px; border-radius: 50%; background: #1e1f22; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
     .msg-body { flex: 1; }
+    .chat-img { max-width: 340px; width: 100%; border-radius: 8px; margin-top: 6px; background: white; display: block; }
     .owner-badge { background: #faa61a; color: #1e1f22; font-size: 10px; font-weight: bold; padding: 2px 5px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
     .bio-tag { font-size: 11px; color: #949ba4; margin-left: 8px; }
     .del-btn { background: transparent; color: #f23f43; width: auto; padding: 2px 6px; margin: 0; font-size: 12px; }
     .del-btn:hover { background: #3f2428; }
     #msg-form { display: flex; gap: 10px; }
     canvas { background: white; border-radius: 8px; cursor: crosshair; touch-action: none; max-width: 100%; height: auto; }
-    .toolbar { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
-    .toolbar button { width: auto; padding: 6px 14px; margin: 0; }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+    .toolbar button { width: auto; padding: 6px 12px; margin: 0; font-size: 13px; }
     .profile-card { background: #2b2d31; padding: 24px; border-radius: 8px; max-width: 400px; }
     label { font-size: 13px; color: #b5bac1; display: block; margin-top: 10px; }
   </style>
@@ -82,8 +83,11 @@
           <input type="color" id="color-picker" value="#000000" style="width:45px; height:34px; padding:2px; margin:0;" />
           <button style="background:#404249;" onclick="setEraser()">Eraser</button>
           <span style="font-size:13px;">Size:</span>
-          <input type="range" id="brush-size" min="2" max="20" value="3" style="width:100px; margin:0;" />
-          <button id="clear-board-btn" style="display:none; background:#da373c;" onclick="clearCanvas()">👑 Clear Board</button>
+          <input type="range" id="brush-size" min="2" max="20" value="3" style="width:85px; margin:0;" />
+          <button style="background:#248046;" onclick="downloadDrawing()">💾 Save PNG</button>
+          <button style="background:#5865f2;" onclick="sendDrawingToChat()">📤 Send to Chat</button>
+          <button id="vote-clear-btn" style="background:#4e5058;" onclick="voteClearBoard()">🗳️ Vote Clear (0/1)</button>
+          <button id="clear-board-btn" style="display:none; background:#da373c;" onclick="clearCanvas()">👑 Force Clear</button>
         </div>
         <canvas id="board" width="800" height="500"></canvas>
       </div>
@@ -112,6 +116,8 @@
     let myName = localStorage.getItem('hangout_user') || '';
     let profiles = {};
     let latestMessages = [];
+    let currentTab = 'chat';
+    let pingTimer = null;
     const isOwner = () => myName.toLowerCase() === 'turtlefun121';
 
     const cdns = [
@@ -167,6 +173,7 @@
     }
 
     function logout() {
+      if (client && myName) client.mutation('app:pingDrawBoard', { username: myName, active: false });
       localStorage.removeItem('hangout_user');
       location.reload();
     }
@@ -203,8 +210,25 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         strokes.forEach((s) => drawLine(s.x0, s.y0, s.x1, s.y1, s.color, s.size || 3));
       });
-    }
 
+      client.onUpdate('app:getDrawVoteStatus', {}, (status) => {
+        if (!status) return;
+        const btn = document.getElementById('vote-clear-btn');
+        const iVoted = status.voters.includes(myName);
+        btn.innerText = (iVoted ? '✅ Voted Clear' : '🗳️ Vote Clear') + ` (${status.voters.length}/${status.needed})`;
+        btn.style.background = iVoted ? '#248046' : '#4e5058';
+      });
+
+      pingTimer = setInterval(() => {
+        if (currentTab === 'draw') {
+          client.mutation('app:pingDrawBoard', { username: myName, active: true });
+        }
+      }, 5000);
+
+      window.addEventListener('beforeunload', () => {
+        client.mutation('app:pingDrawBoard', { username: myName, active: false });
+      });
+    }
     function renderMessages() {
       const box = document.getElementById('messages');
       box.innerHTML = '';
@@ -215,13 +239,17 @@
 
         const ownerTag = p.isOwner ? '<span class="owner-badge">OWNER</span>' : '';
         const bioTag = p.bio ? '<span class="bio-tag">"' + escapeHtml(p.bio) + '"</span>' : '';
-        const delBtn = isOwner() ? '<button class="del-btn" title="Delete message" onclick="deleteMsg(\'' + m._id + '\')">🗑️</button>' : '';
+        const canDelete = isOwner() || m.username === myName;
+        const delBtn = canDelete ? '<button class="del-btn" title="Delete message" onclick="deleteMsg(\'' + m._id + '\')">🗑️</button>' : '';
+        const imgHtml = m.image ? '<img class="chat-img" src="' + m.image + '" alt="Drawing" />' : '';
+        const textHtml = m.content ? '<div style="margin-top:3px;">' + escapeHtml(m.content) + '</div>' : '';
 
         div.innerHTML =
           '<div class="avatar-circle">' + escapeHtml(p.avatar) + '</div>' +
           '<div class="msg-body">' +
             '<div><strong style="color:' + p.color + '">' + escapeHtml(m.username) + '</strong>' + ownerTag + bioTag + '</div>' +
-            '<div style="margin-top:3px;">' + escapeHtml(m.content) + '</div>' +
+            textHtml +
+            imgHtml +
           '</div>' + delBtn;
         box.appendChild(div);
       });
@@ -259,6 +287,35 @@
       const status = document.getElementById('prof-status');
       status.innerText = 'Profile saved!';
       setTimeout(() => (status.innerText = ''), 2500);
+    }
+
+    function getCanvasDataUrl(type, quality) {
+      const temp = document.createElement('canvas');
+      temp.width = canvas.width;
+      temp.height = canvas.height;
+      const tCtx = temp.getContext('2d');
+      tCtx.fillStyle = '#ffffff';
+      tCtx.fillRect(0, 0, temp.width, temp.height);
+      tCtx.drawImage(canvas, 0, 0);
+      return temp.toDataURL(type, quality);
+    }
+
+    function downloadDrawing() {
+      const link = document.createElement('a');
+      link.download = 'hangout-drawing.png';
+      link.href = getCanvasDataUrl('image/png');
+      link.click();
+    }
+
+    async function sendDrawingToChat() {
+      flushStrokes();
+      const imgData = getCanvasDataUrl('image/jpeg', 0.75);
+      await client.mutation('app:sendMessage', {
+        username: myName,
+        content: 'Shared a drawing:',
+        image: imgData
+      });
+      switchTab('chat');
     }
 
     const canvas = document.getElementById('board');
@@ -313,18 +370,27 @@
       if (strokeBatch.length >= 15) flushStrokes();
     });
 
+    async function voteClearBoard() {
+      await client.mutation('app:toggleClearVote', { username: myName });
+    }
+
     async function clearCanvas() {
       strokeBatch = [];
       await client.mutation('app:clearBoard', { caller: myName });
     }
 
     function switchTab(tab) {
+      currentTab = tab;
       document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
       document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
       document.getElementById('profile-view').style.display = tab === 'profile' ? 'flex' : 'none';
       document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
       document.getElementById('tab-draw').classList.toggle('active', tab === 'draw');
       document.getElementById('tab-profile').classList.toggle('active', tab === 'profile');
+
+      if (client && myName) {
+        client.mutation('app:pingDrawBoard', { username: myName, active: tab === 'draw' });
+      }
     }
   </script>
 </body>
