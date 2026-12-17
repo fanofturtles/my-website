@@ -1,4 +1,4 @@
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 
 const ROOT_OWNER = "turtlefun121";
@@ -400,5 +400,22 @@ export const getLatestPrivateMsg = query({
       room: match.room,
       content: match.content || (match.image ? "Sent a drawing" : ""),
     };
+  },
+});
+
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const cleanupOldMessages = internalMutation({
+  handler: async (ctx) => {
+    const cutoff = Date.now() - THIRTY_DAYS_MS;
+    // Grab up to 500 messages older than 30 days per run so it stays fast and safe
+    const expired = await ctx.db
+      .query("messages")
+      .filter((q) => q.lt(q.field("_creationTime"), cutoff))
+      .take(500);
+
+    for (const m of expired) {
+      await ctx.db.delete(m._id);
+    }
   },
 });
