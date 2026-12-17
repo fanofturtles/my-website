@@ -453,10 +453,9 @@ export const deleteUserAccount = mutation({
       .first();
     if (!target) throw new Error(`Account "${cleanTarget}" not found!`);
 
-    // 1. Delete the user account
+    // 1. Delete user account & presence records
     await ctx.db.delete(target._id);
 
-    // 2. Clean up their online/drawing presence
     const online = await ctx.db
       .query("online_presence")
       .filter((q) => q.eq(q.field("username"), cleanTarget))
@@ -469,7 +468,7 @@ export const deleteUserAccount = mutation({
       .first();
     if (drawP) await ctx.db.delete(drawP._id);
 
-    // 3. Remove them from any group chats
+    // 2. Remove them from any group chats
     const groups = await ctx.db.query("groups").collect();
     for (const g of groups) {
       if (g.members.includes(cleanTarget)) {
@@ -478,8 +477,48 @@ export const deleteUserAccount = mutation({
         else await ctx.db.patch(g._id, { members: updated });
       }
     }
+
+    // 3. Delete all messages sent by them OR inside any DM room they were part of (in batches of 800)
+    const batch = await ctx.db.query("messages").take(800);
+    let deletedCount = 0;
+    for (const m of batch) {
+      const sentByTarget = m.username === cleanTarget;
+      const inTargetDM = m.room && m.room.startsWith("dm:") && m.room.split(":").slice(1).includes(cleanTarget);
+      if (sentByTarget || inTargetDM) {
+        await ctx.db.delete(m._id);
+        deletedCount++;
+      }
+    }
+    return { moreLeft: batch.length === 800 && deletedCount > 0 };
   },
 });
+
+export const finishDeleteUserMessages = mutation({
+  args: { caller: v.string(), targetUsername: v.string() },
+  handler: async (ctx, { caller, targetUsername }) => {
+    const cleanCaller = caller.trim().toLowerCase();
+    const cleanTarget = targetUsername.trim().toLowerCase();
+    const callerUser = await ctx.db
+      .query("users")
+      .filter((q) => q.eq(q.field("username"), cleanCaller))
+      .first();
+    if (getEffectiveRole(callerUser) !== "owner") return { moreLeft: false };
+
+    const all = await ctx.db.query("messages").collect();
+    let deleted = 0;
+    for (const m of all) {
+      const sentByTarget = m.username === cleanTarget;
+      const inTargetDM = m.room && m.room.startsWith("dm:") && m.room.split(":").slice(1).includes(cleanTarget);
+      if (sentByTarget || inTargetDM) {
+        await ctx.db.delete(m._id);
+        deleted++;
+        if (deleted >= 800) return { moreLeft: true };
+      }
+    }
+    return { moreLeft: false };
+  },
+});
+
 
 export const getActiveDMsForOwner = query({
   args: { caller: v.string() },
