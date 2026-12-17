@@ -393,18 +393,40 @@ client.onUpdate('app:getStrokes', {}, (strokes) => {
         }
       });
 
-      client.mutation('app:pingOnline', { username: myName, online: true });
-      setInterval(() => {
-        if (client && myName) {
-          client.mutation('app:pingOnline', { username: myName, online: true });
-        }
-      }, 10000);
-
+            // Drawing board presence: only ping while looking at the drawing tab
       pingTimer = setInterval(() => {
-        if (currentTab === 'draw') {
+        if (!document.hidden && currentTab === 'draw' && client && myName) {
           client.mutation('app:pingDrawBoard', { username: myName, active: true });
         }
-      }, 5000);
+      }, 8000);
+
+      // Online presence: 25s when active, 60s when in a background tab
+      let lastOnlinePing = 0;
+      function sendOnlinePing(force = false) {
+        if (!client || !myName) return;
+        const now = Date.now();
+        const minGap = document.hidden ? 60000 : 25000;
+        if (force || now - lastOnlinePing >= minGap) {
+          lastOnlinePing = now;
+          client.mutation('app:pingOnline', { username: myName, online: true });
+        }
+      }
+
+      sendOnlinePing(true);
+      setInterval(() => sendOnlinePing(false), 5000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!client || !myName) return;
+        if (!document.hidden) {
+          sendOnlinePing(true);
+          if (currentTab === 'draw') {
+            client.mutation('app:pingDrawBoard', { username: myName, active: true });
+          }
+        } else if (currentTab === 'draw') {
+          client.mutation('app:pingDrawBoard', { username: myName, active: false });
+        }
+      });
+
 
       window.addEventListener('beforeunload', () => {
         client.mutation('app:pingDrawBoard', { username: myName, active: false });
