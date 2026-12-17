@@ -52,7 +52,10 @@
   <div id="app">
     <div id="sidebar">
       <div>
-        <h3># Hangout</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin:0;"># Hangout</h3>
+          <span id="online-badge" style="background:#1e3a29; color:#23a55a; font-size:12px; font-weight:bold; padding:3px 8px; border-radius:12px;">🟢 1 online</span>
+        </div>
         <div class="channel active" id="tab-chat" onclick="openRoom('general', '#general-chat', this)"># general-chat</div>
         <div class="channel" id="tab-draw" onclick="switchTab('draw')">🎨 drawing-board</div>
         <div class="channel" id="tab-profile" onclick="switchTab('profile')">👤 my-profile</div>
@@ -132,6 +135,7 @@
     let currentRoom = 'general';
     let unsubMessages = null;
     let myGroups = [];
+    let onlineUsers = new Set();
     let renderedStrokeIds = new Set();
     let serverStrokes = [];
     let currentStroke = null;
@@ -188,9 +192,10 @@
       dBox.innerHTML = Object.keys(profiles).sort().filter((u) => u !== myName).map((u) => {
         const rId = 'dm:' + [myName, u].sort().join(':');
         const active = currentRoom === rId ? ' active' : '';
-        return `<div class="channel${active}" onclick="openDM('${escapeHtml(u)}', this)">@ ${escapeHtml(u)}</div>`;
+        const dot = onlineUsers.has(u) ? '<span style="color:#23a55a;">●</span>' : '<span style="color:#6d6f78;">○</span>';
+        return `<div class="channel${active}" onclick="openDM('${escapeHtml(u)}', this)">${dot} ${escapeHtml(u)}</div>`;
       }).join('');
-    }
+
 
     const getMyRole = () => myName === 'turtlefun121' ? 'owner' : ((profiles[myName] && profiles[myName].role) || 'member');
     const isOwner = () => getMyRole() === 'owner';
@@ -328,6 +333,24 @@ client.onUpdate('app:getStrokes', {}, (strokes) => {
         btn.innerText = (iVoted ? '✅ Voted Clear' : '🗳️ Vote Clear') + ` (${status.voters.length}/${status.needed})`;
         btn.style.background = iVoted ? '#248046' : '#4e5058';
       });
+
+      client.onUpdate('app:getOnlineUsers', {}, (users) => {
+        onlineUsers = new Set(users || []);
+        const count = Math.max(1, onlineUsers.size);
+        const badge = document.getElementById('online-badge');
+        if (badge) {
+          badge.innerText = `🟢 ${count} online`;
+          badge.title = 'Online: ' + Array.from(onlineUsers).join(', ');
+        }
+        renderSidebarLists();
+      });
+
+      client.mutation('app:pingOnline', { username: myName, online: true });
+      setInterval(() => {
+        if (client && myName) {
+          client.mutation('app:pingOnline', { username: myName, online: true });
+        }
+      }, 10000);
 
       pingTimer = setInterval(() => {
         if (currentTab === 'draw') {
