@@ -227,6 +227,25 @@ export const undoLastStroke = mutation({
   },
 });
 
+export const pingDrawBoard = mutation({
+  args: { username: v.string(), active: v.boolean() },
+  handler: async (ctx, { username, active }) => {
+    const clean = username.trim().toLowerCase();
+    const existing = await ctx.db
+      .query("draw_presence")
+      .filter((q) => q.eq(q.field("username"), clean))
+      .first();
+    if (!active) {
+      if (existing) await ctx.db.delete(existing._id);
+      return;
+    }
+    if (existing) {
+      await ctx.db.patch(existing._id, { lastSeen: Date.now() });
+    } else {
+      await ctx.db.insert("draw_presence", { username: clean, lastSeen: Date.now(), voted: false });
+    }
+  },
+});
 
 export const getDrawVoteStatus = query({
   handler: async (ctx) => {
