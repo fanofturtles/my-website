@@ -265,7 +265,7 @@ export const getDrawVoteStatus = query({
     const now = Date.now();
     const activeUsers = all.filter((p) => now - p.lastSeen < 15000);
     const voters = activeUsers.filter((p) => p.voted).map((p) => p.username);
-    const needed = Math.max(1, Math.floor(activeUsers.length / 2) + 1);
+    const needed = Math.max(1, Math.ceil(activeUsers.length / 2));
     return {
       activeCount: activeUsers.length,
       voters,
@@ -312,7 +312,7 @@ export const toggleClearVote = mutation({
     if (!activeUsers.some((p) => p.username === clean)) activeUsers.push(me);
 
     const voteCount = activeUsers.filter((p) => p.voted).length;
-    const needed = Math.max(1, Math.floor(activeUsers.length / 2) + 1);
+    const needed = Math.max(1, Math.ceil(activeUsers.length / 2));
 
     if (voteCount >= needed) {
       const strokes = await ctx.db.query("strokes").take(1500);
