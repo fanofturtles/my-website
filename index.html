@@ -118,7 +118,17 @@
     let latestMessages = [];
     let currentTab = 'chat';
     let pingTimer = null;
-    const isOwner = () => myName.toLowerCase() === 'turtlefun121';
+    const getMyRole = () => myName === 'turtlefun121' ? 'owner' : ((profiles[myName] && profiles[myName].role) || 'member');
+    const isOwner = () => getMyRole() === 'owner';
+    const isAdmin = () => ['owner', 'admin'].includes(getMyRole());
+    const isMod = () => ['owner', 'admin', 'moderator'].includes(getMyRole());
+    function roleBadge(r) {
+      if (r === 'owner') return ' <span class="owner-badge">OWNER</span>';
+      if (r === 'admin') return ' <span class="owner-badge" style="background:#da373c;color:white">ADMIN</span>';
+      if (r === 'moderator') return ' <span class="owner-badge" style="background:#5865f2;color:white">MOD</span>';
+      return '';
+    }
+
 
     const cdns = [
       'https://' + 'cdn.' + 'jsdelivr.net/npm/convex@1.17.0/dist/browser.bundle.js',
@@ -198,6 +208,10 @@
           document.getElementById('prof-color').value = me.color || '#ffffff';
           document.getElementById('prof-bio').value = me.bio || '';
         }
+        document.getElementById('owner-panel').style.display = isAdmin() ? 'block' : 'none';
+        document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
+        document.getElementById('current-user').innerHTML = 'Logged in as: <strong>' + myName + '</strong>' + roleBadge(getMyRole());
+
         renderMessages();
       });
 
@@ -237,9 +251,9 @@
         const div = document.createElement('div');
         div.className = 'msg';
 
-        const ownerTag = p.isOwner ? '<span class="owner-badge">OWNER</span>' : '';
+        const roleTag = roleBadge(p.role || (m.username === 'turtlefun121' ? 'owner' : 'member'));
         const bioTag = p.bio ? '<span class="bio-tag">"' + escapeHtml(p.bio) + '"</span>' : '';
-        const canDelete = isOwner() || m.username === myName;
+        const canDelete = isMod() || m.username === myName;
         const delBtn = canDelete ? '<button class="del-btn" title="Delete message" onclick="deleteMsg(\'' + m._id + '\')">🗑️</button>' : '';
         const imgHtml = m.image ? '<img class="chat-img" src="' + m.image + '" alt="Drawing" />' : '';
         const textHtml = m.content ? '<div style="margin-top:3px;">' + escapeHtml(m.content) + '</div>' : '';
