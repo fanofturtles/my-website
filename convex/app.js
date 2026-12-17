@@ -112,8 +112,18 @@ export const updateProfile = mutation({
 });
 
 export const getMessages = query({
-  handler: async (ctx) => {
-    const msgs = await ctx.db.query("messages").order("desc").take(60);
+  args: { room: v.optional(v.string()) },
+  handler: async (ctx, { room }) => {
+    const targetRoom = room || "general";
+    const msgs = await ctx.db
+      .query("messages")
+      .filter((q) =>
+        targetRoom === "general"
+          ? q.or(q.eq(q.field("room"), "general"), q.eq(q.field("room"), undefined))
+          : q.eq(q.field("room"), targetRoom)
+      )
+      .order("desc")
+      .take(60);
     return msgs.reverse();
   },
 });
@@ -123,15 +133,18 @@ export const sendMessage = mutation({
     username: v.string(),
     content: v.string(),
     image: v.optional(v.string()),
+    room: v.optional(v.string()),
   },
-  handler: async (ctx, { username, content, image }) => {
+  handler: async (ctx, { username, content, image, room }) => {
     await ctx.db.insert("messages", {
       username: username.trim().toLowerCase(),
       content: filterProfanity(content),
       image,
+      room: room || "general",
     });
   },
 });
+
 
 export const deleteMessage = mutation({
   args: { caller: v.string(), id: v.id("messages") },
@@ -269,4 +282,27 @@ export const clearBoard = mutation({
     for (const p of presence) await ctx.db.patch(p._id, { voted: false });
   },
 });
+export const createGroup = mutation({
+  args: { creator: v.string(), name: v.string(), members: v.array(v.string()) },
+  handler: async (ctx, { creator, name, members }) => {
+    const cleanCreator = creator.trim().toLowerCase();
+    const cleanMembers = Array.from(
+      new Set([cleanCreator, ...members.map((m) => m.trim().toLowerCase()).filter(Boolean)])
+    );
+    if (!name.trim()) throw new Error("Group name required!");
+    if (cleanMembers.length < 2) throw new Error("Add at least 1 other user!");
+    return await ctx.db.insert("groups", {
+      name: filterProfanity(name.trim().slice(0, 30)),
+      members: cleanMembers,
+    });
+  },
+});
 
+export const getMyGroups = query({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const clean = username.trim().toLowerCase();
+    const all = await ctx.db.query("groups").collect();
+    return all.filter((g) => g.members.includes(clean));
+  },
+});
