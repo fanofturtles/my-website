@@ -645,23 +645,29 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-async function voteClearBoard() {
-  try {
-    await client.mutation('app:toggleClearVote', { username: myName });
-  } catch (err) {
-    alert('Vote error: ' + err.message);
-  }
-}
+    async function voteClearBoard() {
+      try {
+        let res = await client.mutation('app:toggleClearVote', { username: myName });
+        while (res && res.clearedMore) {
+          res = await client.mutation('app:finishClearBoard', {});
+        }
+      } catch (err) {
+        alert('Vote error: ' + err.message);
+      }
+    }
 
-async function clearCanvas() {
-  currentStroke = null;
-  activeStrokeId = null;
-  try {
-    await client.mutation('app:clearBoard', { caller: myName });
-  } catch (err) {
-    alert('Clear error: ' + err.message);
-  }
-}
+    async function clearCanvas() {
+      currentStroke = null;
+      activeStrokeId = null;
+      try {
+        let res = await client.mutation('app:clearBoard', { caller: myName });
+        while (res && res.clearedMore) {
+          res = await client.mutation('app:finishClearBoard', {});
+        }
+      } catch (err) {
+        alert('Clear error: ' + err.message);
+      }
+    }
 
 
 function switchTab(tab) {
