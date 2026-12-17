@@ -293,10 +293,28 @@
         renderSidebarLists();
       });
 
+      // 1. Inside startApp(username), replace client.onUpdate('app:getStrokes', ...) with:
+      let renderedStrokeIds = new Set();
+      let serverStrokes = [];
+      let currentStroke = null;
+      
       client.onUpdate('app:getStrokes', {}, (strokes) => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        strokes.forEach((s) => drawLine(s.x0, s.y0, s.x1, s.y1, s.color, s.size || 3));
+        serverStrokes = strokes || [];
+        // If board was cleared (fewer strokes than we rendered), do a clean redraw
+        if (serverStrokes.length < renderedStrokeIds.size) {
+          renderedStrokeIds.clear();
+          redrawAll();
+          return;
+        }
+        // Otherwise, only draw brand-new strokes without wiping the canvas
+        for (const s of serverStrokes) {
+          if (!renderedStrokeIds.has(s._id)) {
+            renderedStrokeIds.add(s._id);
+            drawPolyline(s.points, s.color, s.size || 3);
+          }
+        }
       });
+
 
       client.onUpdate('app:getDrawVoteStatus', {}, (status) => {
         if (!status) return;
@@ -489,80 +507,116 @@
 
 
 
+    // 2. Replace everything from "const canvas = document.getElementById('board');" down to "async function clearCanvas()" with:
     const canvas = document.getElementById('board');
     const ctx = canvas.getContext('2d');
-    let drawing = false, lastX = 0, lastY = 0;
-    let strokeBatch = [];
-
+    let drawing = false;
+    
     function getCanvasPos(e) {
       const rect = canvas.getBoundingClientRect();
-      return [
-        (e.clientX - rect.left) * (canvas.width / rect.width),
-        (e.clientY - rect.top) * (canvas.height / rect.height)
-      ];
+      return {
+        x: Math.round((e.clientX - rect.left) * (canvas.width / rect.width) * 10) / 10,
+        y: Math.round((e.clientY - rect.top) * (canvas.height / rect.height) * 10) / 10
+      };
     }
-
-    function drawLine(x0, y0, x1, y1, color, size) {
+    
+    function drawPolyline(points, color, size) {
+      if (!points || points.length === 0) return;
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
       ctx.strokeStyle = color;
       ctx.lineWidth = size;
       ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.moveTo(points[0].x, points[0].y);
+      if (points.length === 1) {
+        ctx.lineTo(points[0].x + 0.1, points[0].y);
+      } else {
+        for (let i = 1; i < points.length; i++) {
+          ctx.lineTo(points[i].x, points[i].y);
+        }
+      }
       ctx.stroke();
     }
-
-    function flushStrokes() {
-      if (strokeBatch.length === 0) return;
-      const toSend = [...strokeBatch];
-      strokeBatch = [];
-      toSend.forEach((s) => client.mutation('app:addStroke', s));
+    
+    function redrawAll() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      renderedStrokeIds.clear();
+      for (const s of serverStrokes) {
+        renderedStrokeIds.add(s._id);
+        drawPolyline(s.points, s.color, s.size || 3);
+      }
+      if (currentStroke && currentStroke.points.length > 0) {
+        drawPolyline(currentStroke.points, currentStroke.color, currentStroke.size);
+      }
     }
-
+    
+    function flushStrokes(keepAnchor = false) {
+      if (!currentStroke || currentStroke.points.length < 2) {
+        if (!keepAnchor) currentStroke = null;
+        return;
+      }
+      const payload = {
+        points: currentStroke.points,
+        color: currentStroke.color,
+        size: currentStroke.size
+      };
+      if (keepAnchor) {
+        const lastPt = currentStroke.points[currentStroke.points.length - 1];
+        currentStroke.points = [lastPt];
+      } else {
+        currentStroke = null;
+      }
+      client.mutation('app:addStrokeBatch', payload);
+    }
+    
     function setEraser() {
       document.getElementById('color-picker').value = '#ffffff';
-      document.getElementById('brush-size').value = 14;
+      document.getElementById('brush-size').value = 16;
     }
-
+    
     canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
       drawing = true;
-      [lastX, lastY] = getCanvasPos(e);
-    });
-    canvas.addEventListener('pointerup', () => { drawing = false; flushStrokes(); });
-    canvas.addEventListener('pointerout', () => { if (drawing) { drawing = false; flushStrokes(); } });
-    canvas.addEventListener('pointermove', (e) => {
-      if (!drawing) return;
+      const pt = getCanvasPos(e);
       const color = document.getElementById('color-picker').value;
       const size = Number(document.getElementById('brush-size').value);
-      const [x1, y1] = getCanvasPos(e);
-      drawLine(lastX, lastY, x1, y1, color, size);
-      strokeBatch.push({ x0: lastX, y0: lastY, x1, y1, color, size });
-      [lastX, lastY] = [x1, y1];
-      if (strokeBatch.length >= 15) flushStrokes();
+      currentStroke = { points: [pt, { x: pt.x + 0.1, y: pt.y }], color, size };
+      drawPolyline(currentStroke.points, color, size);
     });
-
+    
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing || !currentStroke) return;
+      const pt = getCanvasPos(e);
+      const prev = currentStroke.points[currentStroke.points.length - 1];
+      // Skip tiny sub-pixel jitters to keep payloads small and smooth
+      if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
+    
+      currentStroke.points.push(pt);
+      drawPolyline([prev, pt], currentStroke.color, currentStroke.size);
+    
+      if (currentStroke.points.length >= 45) {
+        flushStrokes(true);
+      }
+    });
+    
+    function stopDrawing() {
+      if (!drawing) return;
+      drawing = false;
+      flushStrokes(false);
+    }
+    
+    canvas.addEventListener('pointerup', stopDrawing);
+    canvas.addEventListener('pointercancel', stopDrawing);
+    
     async function voteClearBoard() {
       await client.mutation('app:toggleClearVote', { username: myName });
     }
-
+    
     async function clearCanvas() {
-      strokeBatch = [];
+      currentStroke = null;
       await client.mutation('app:clearBoard', { caller: myName });
     }
 
-    function switchTab(tab) {
-      currentTab = tab;
-      document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
-      document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
-      document.getElementById('profile-view').style.display = tab === 'profile' ? 'flex' : 'none';
-      document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
-      document.getElementById('tab-draw').classList.toggle('active', tab === 'draw');
-      document.getElementById('tab-profile').classList.toggle('active', tab === 'profile');
-
-      if (client && myName) {
-        client.mutation('app:pingDrawBoard', { username: myName, active: tab === 'draw' });
-      }
-    }
   </script>
 </body>
 </html>
