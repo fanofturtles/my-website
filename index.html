@@ -139,6 +139,30 @@
     let renderedStrokeIds = new Set();
     let serverStrokes = [];
     let currentStroke = null;
+    let lastNotifiedMsgId = null;
+    let unreadRooms = new Set();
+
+    function playPingSound() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        // Crisp two-note chime (C6 -> G6)
+        [1046.5, 1567.98].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.08);
+          gain.gain.setValueAtTime(0.14, now + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.08);
+          osc.stop(now + i * 0.08 + 0.26);
+        });
+      } catch (e) {}
+    }
 
         function openRoom(roomId, label, el) {
       currentRoom = roomId;
@@ -180,21 +204,25 @@
       }
     }
     
-    function renderSidebarLists() {
+        function renderSidebarLists() {
       const gBox = document.getElementById('groups-list');
       gBox.innerHTML = myGroups.map((g) => {
         const rId = 'group:' + g._id;
         const active = currentRoom === rId ? ' active' : '';
-        return `<div class="channel${active}" onclick="openRoom('${rId}', '#${escapeHtml(g.name)}', this)">👥 ${escapeHtml(g.name)}</div>`;
+        const badge = unreadRooms.has(rId) ? ' <span style="color:#f23f43;">●</span>' : '';
+        return `<div class="channel${active}" onclick="openRoom('${rId}', '#${escapeHtml(g.name)}', this)">👥 ${escapeHtml(g.name)}${badge}</div>`;
       }).join('');
-    
+
       const dBox = document.getElementById('dm-list');
       dBox.innerHTML = Object.keys(profiles).sort().filter((u) => u !== myName).map((u) => {
         const rId = 'dm:' + [myName, u].sort().join(':');
         const active = currentRoom === rId ? ' active' : '';
         const dot = onlineUsers.has(u) ? '<span style="color:#23a55a;">●</span>' : '<span style="color:#6d6f78;">○</span>';
-        return `<div class="channel${active}" onclick="openDM('${escapeHtml(u)}', this)">${dot} ${escapeHtml(u)}</div>`;
+        const badge = unreadRooms.has(rId) ? ' <span style="color:#f23f43;">●</span>' : '';
+        return `<div class="channel${active}" onclick="openDM('${escapeHtml(u)}', this)">${dot} ${escapeHtml(u)}${badge}</div>`;
       }).join('');
+    }
+
 
 
     const getMyRole = () => myName === 'turtlefun121' ? 'owner' : ((profiles[myName] && profiles[myName].role) || 'member');
@@ -343,6 +371,26 @@ client.onUpdate('app:getStrokes', {}, (strokes) => {
           badge.title = 'Online: ' + Array.from(onlineUsers).join(', ');
         }
         renderSidebarLists();
+      });
+     
+      client.onUpdate('app:getLatestPrivateMsg', { username: myName }, (latest) => {
+        if (!latest) return;
+        // Skip playing sound on initial page load
+        if (lastNotifiedMsgId === null) {
+          lastNotifiedMsgId = latest._id;
+          return;
+        }
+        if (latest._id === lastNotifiedMsgId) return;
+        lastNotifiedMsgId = latest._id;
+
+        // Only ping if someone else sent it
+        if (latest.username !== myName) {
+          playPingSound();
+          if (currentRoom !== latest.room || currentTab !== 'chat') {
+            unreadRooms.add(latest.room);
+            renderSidebarLists();
+          }
+        }
       });
 
       client.mutation('app:pingOnline', { username: myName, online: true });
