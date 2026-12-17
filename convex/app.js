@@ -131,6 +131,15 @@ export const sendMessage = mutation({
     room: v.optional(v.string()),
   },
   handler: async (ctx, { username, content, image, room }) => {
+    // 👇 PASTE THESE 7 LINES HERE:
+    if (room && room.startsWith("dm:")) {
+      const cleanUser = username.trim().toLowerCase();
+      const parts = room.split(":");
+      if (parts[1] !== cleanUser && parts[2] !== cleanUser) {
+        throw new Error("Read-only mode: you are not a participant in this DM!");
+      }
+    }
+
     await ctx.db.insert("messages", {
       username: username.trim().toLowerCase(),
       content: filterProfanity(content),
@@ -139,6 +148,7 @@ export const sendMessage = mutation({
     });
   },
 });
+
 
 
 export const deleteMessage = mutation({
@@ -417,5 +427,78 @@ export const cleanupOldMessages = internalMutation({
     for (const m of expired) {
       await ctx.db.delete(m._id);
     }
+  },
+});
+
+export const deleteUserAccount = mutation({
+  args: { caller: v.string(), targetUsername: v.string() },
+  handler: async (ctx, { caller, targetUsername }) => {
+    const cleanCaller = caller.trim().toLowerCase();
+    const cleanTarget = targetUsername.trim().toLowerCase();
+
+    const callerUser = await ctx.db
+      .query("users")
+      .filter((q) => q.eq(q.field("username"), cleanCaller))
+      .first();
+    if (getEffectiveRole(callerUser) !== "owner") {
+      throw new Error("Only Owners can delete accounts!");
+    }
+    if (cleanTarget === ROOT_OWNER || cleanTarget === cleanCaller) {
+      throw new Error("You cannot delete the root owner or your own account!");
+    }
+
+    const target = await ctx.db
+      .query("users")
+      .filter((q) => q.eq(q.field("username"), cleanTarget))
+      .first();
+    if (!target) throw new Error(`Account "${cleanTarget}" not found!`);
+
+    // 1. Delete the user account
+    await ctx.db.delete(target._id);
+
+    // 2. Clean up their online/drawing presence
+    const online = await ctx.db
+      .query("online_presence")
+      .filter((q) => q.eq(q.field("username"), cleanTarget))
+      .first();
+    if (online) await ctx.db.delete(online._id);
+
+    const drawP = await ctx.db
+      .query("draw_presence")
+      .filter((q) => q.eq(q.field("username"), cleanTarget))
+      .first();
+    if (drawP) await ctx.db.delete(drawP._id);
+
+    // 3. Remove them from any group chats
+    const groups = await ctx.db.query("groups").collect();
+    for (const g of groups) {
+      if (g.members.includes(cleanTarget)) {
+        const updated = g.members.filter((m) => m !== cleanTarget);
+        if (updated.length < 2) await ctx.db.delete(g._id);
+        else await ctx.db.patch(g._id, { members: updated });
+      }
+    }
+  },
+});
+
+export const getActiveDMsForOwner = query({
+  args: { caller: v.string() },
+  handler: async (ctx, { caller }) => {
+    const cleanCaller = caller.trim().toLowerCase();
+    const callerUser = await ctx.db
+      .query("users")
+      .filter((q) => q.eq(q.field("username"), cleanCaller))
+      .first();
+    if (getEffectiveRole(callerUser) !== "owner") return [];
+
+    // Scan recent messages to find all active DM threads
+    const recent = await ctx.db.query("messages").order("desc").take(500);
+    const dmRooms = new Set();
+    for (const m of recent) {
+      if (m.room && m.room.startsWith("dm:")) {
+        dmRooms.add(m.room);
+      }
+    }
+    return Array.from(dmRooms).sort();
   },
 });
