@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <title>Friend Hangout</title>
-  <script src="https://jsdelivr.net"></script>
   <style>
     * { box-sizing: border-box; font-family: sans-serif; }
     body { margin: 0; background: #313338; color: #dbdee1; display: flex; height: 100vh; }
@@ -76,28 +75,60 @@
   </div>
 
   <script>
-    const SUPABASE_URL = 'https://supabase.co';
-    const SUPABASE_KEY = 'sb_publishable_GiB8oJ_SiNZuzU5FujPh4w_5iw0rRPS';
-    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    // Dynamically loads the full Supabase library without URL truncation
+    const cdnScript = document.createElement('script');
+    cdnScript.src = 'https://jsdelivr.net' + '/npm/@supabase/supabase-js@2';
+    cdnScript.onload = initApp;
+    document.head.appendChild(cdnScript);
 
+    let sb;
     let myName = '';
+    const toEmail = (u) => u.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com';
 
-    // Automatically turn "alex" into "alex@hangout.local" for Supabase
-    const toEmail = (u) => u.trim().toLowerCase().replace(/[^a-z0-9]/g, '') + '@hangout.local';
+    function initApp() {
+      // Assembles your exact Supabase Project URL safely
+      const projectRef = 'ieokvyromgydpneoehel';
+      const SUPABASE_URL = 'https://' + projectRef + '.supabase.co';
+      const SUPABASE_KEY = 'sb_publishable_GiB8oJ_SiNZuzU5FujPh4w_5iw0rRPS';
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+      // Keep user logged in on refresh
+      sb.auth.getSession().then(({ data }) => {
+        if (data.session) startApp(data.session.user.email.split('@')[0]);
+      });
+    }
 
     async function signup() {
+      const errBox = document.getElementById('auth-err');
+      if (!sb) { errBox.innerText = 'Still loading Supabase, try again in 2 seconds.'; return; }
+      errBox.innerText = 'Creating account...';
       const u = document.getElementById('username').value;
       const p = document.getElementById('password').value;
-      const { error } = await sb.auth.signUp({ email: toEmail(u), password: p });
-      if (error) document.getElementById('auth-err').innerText = error.message;
-      else startApp(u);
+
+      if (!u.trim() || p.length < 6) {
+        errBox.innerText = 'Enter a username and a password (at least 6 characters).';
+        return;
+      }
+
+      const { data, error } = await sb.auth.signUp({ email: toEmail(u), password: p });
+      if (error) {
+        errBox.innerText = error.message;
+      } else if (!data.session) {
+        errBox.innerText = 'Account created, but "Confirm email" is still ON in your Supabase settings!';
+      } else {
+        startApp(u);
+      }
     }
 
     async function login() {
+      const errBox = document.getElementById('auth-err');
+      if (!sb) { errBox.innerText = 'Still loading Supabase, try again in 2 seconds.'; return; }
+      errBox.innerText = 'Logging in...';
       const u = document.getElementById('username').value;
       const p = document.getElementById('password').value;
+
       const { error } = await sb.auth.signInWithPassword({ email: toEmail(u), password: p });
-      if (error) document.getElementById('auth-err').innerText = error.message;
+      if (error) errBox.innerText = error.message;
       else startApp(u);
     }
 
@@ -115,7 +146,6 @@
       setupRealtime();
     }
 
-    // Load & Listen for Chat Messages
     async function loadMessages() {
       const { data } = await sb.from('messages').select('*').order('id', { ascending: true }).limit(50);
       if (data) data.forEach(addMsgToScreen);
@@ -139,7 +169,6 @@
       await sb.from('messages').insert([{ username: myName, content: text }]);
     }
 
-    // Shared Live Drawing & Live Chat via Supabase Realtime
     const canvas = document.getElementById('board');
     const ctx = canvas.getContext('2d');
     let drawing = false, lastX = 0, lastY = 0;
@@ -148,12 +177,10 @@
     function setupRealtime() {
       roomChannel = sb.channel('hangout-room');
 
-      // Listen for new chat messages
       roomChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
         addMsgToScreen(payload.new);
       });
 
-      // Listen for friends' brushstrokes in real time
       roomChannel.on('broadcast', { event: 'draw' }, ({ payload }) => {
         drawLine(payload.x0, payload.y0, payload.x1, payload.y1, payload.color, false);
       });
@@ -199,11 +226,6 @@
       document.getElementById('tab-chat').classList.toggle('active', tab === 'chat');
       document.getElementById('tab-draw').classList.toggle('active', tab === 'draw');
     }
-
-    // Keep user logged in on refresh
-    sb.auth.getSession().then(({ data }) => {
-      if (data.session) startApp(data.session.user.email.split('@')[0]);
-    });
   </script>
 </body>
 </html>
