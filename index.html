@@ -53,7 +53,7 @@
     <div id="sidebar">
       <div>
         <h3># Hangout</h3>
-        <div class="channel active" id="tab-chat" onclick="switchTab('chat')"># general-chat</div>
+        <div class="channel active" id="tab-chat" onclick="openRoom('general', '#general-chat', this)"># general-chat</div>
         <div class="channel" id="tab-draw" onclick="switchTab('draw')">🎨 drawing-board</div>
         <div class="channel" id="tab-profile" onclick="switchTab('profile')">👤 my-profile</div>
         <div style="font-size:11px; color:#949ba4; font-weight:bold; margin:14px 0 4px; display:flex; justify-content:space-between; align-items:center;">
@@ -128,6 +128,63 @@
     let latestMessages = [];
     let currentTab = 'chat';
     let pingTimer = null;
+    let currentRoom = 'general';
+    let unsubMessages = null;
+    let myGroups = [];
+    
+    function openRoom(roomId, label, el) {
+      currentRoom = roomId;
+      switchTab('chat');
+      document.querySelectorAll('.channel').forEach((c) => c.classList.remove('active'));
+      if (el) el.classList.add('active');
+      else if (roomId === 'general') document.getElementById('tab-chat').classList.add('active');
+    
+      document.getElementById('msg-input').placeholder = `Message ${label}`;
+      if (unsubMessages) unsubMessages();
+      unsubMessages = client.onUpdate('app:getMessages', { room: currentRoom }, (msgs) => {
+        latestMessages = msgs || [];
+        renderMessages();
+      });
+    }
+    
+    function openDM(otherUser, el) {
+      const roomId = 'dm:' + [myName, otherUser].sort().join(':');
+      openRoom(roomId, '@' + otherUser, el);
+    }
+    
+    async function promptNewGroup() {
+      const name = prompt('Group chat name:');
+      if (!name) return;
+      const raw = prompt('Usernames to add (separated by commas, e.g. alex, sam):');
+      if (!raw) return;
+      try {
+        const id = await client.mutation('app:createGroup', {
+          creator: myName,
+          name,
+          members: raw.split(',')
+        });
+        openRoom('group:' + id, '#' + name);
+      } catch (err) {
+        showNotice(err.message.replace('Uncaught Error: ', ''), true);
+      }
+    }
+    
+    function renderSidebarLists() {
+      const gBox = document.getElementById('groups-list');
+      gBox.innerHTML = myGroups.map((g) => {
+        const rId = 'group:' + g._id;
+        const active = currentRoom === rId ? ' active' : '';
+        return `<div class="channel${active}" onclick="openRoom('${rId}', '#${escapeHtml(g.name)}', this)">👥 ${escapeHtml(g.name)}</div>`;
+      }).join('');
+    
+      const dBox = document.getElementById('dm-list');
+      dBox.innerHTML = Object.keys(profiles).sort().filter((u) => u !== myName).map((u) => {
+        const rId = 'dm:' + [myName, u].sort().join(':');
+        const active = currentRoom === rId ? ' active' : '';
+        return `<div class="channel${active}" onclick="openDM('${escapeHtml(u)}', this)">@ ${escapeHtml(u)}</div>`;
+      }).join('');
+    }
+
     const getMyRole = () => myName === 'turtlefun121' ? 'owner' : ((profiles[myName] && profiles[myName].role) || 'member');
     const isOwner = () => getMyRole() === 'owner';
     const isAdmin = () => ['owner', 'admin'].includes(getMyRole());
@@ -210,7 +267,7 @@
         document.getElementById('clear-board-btn').style.display = 'inline-block';
       }
 
-      client.onUpdate('app:getProfiles', {}, (profMap) => {
+            client.onUpdate('app:getProfiles', {}, (profMap) => {
         profiles = profMap || {};
         const me = profiles[myName];
         if (me) {
@@ -218,16 +275,15 @@
           document.getElementById('prof-color').value = me.color || '#ffffff';
           document.getElementById('prof-bio').value = me.bio || '';
         }
-        document.getElementById('owner-panel').style.display = isAdmin() ? 'block' : 'none';
-        document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
-        document.getElementById('current-user').innerHTML = 'Logged in as: <strong>' + myName + '</strong>' + roleBadge(getMyRole());
-
+        renderSidebarLists();
         renderMessages();
       });
 
-      client.onUpdate('app:getMessages', {}, (msgs) => {
-        latestMessages = msgs || [];
-        renderMessages();
+      openRoom('general', '#general-chat');
+
+      client.onUpdate('app:getMyGroups', { username: myName }, (groups) => {
+        myGroups = groups || [];
+        renderSidebarLists();
       });
 
       client.onUpdate('app:getStrokes', {}, (strokes) => {
@@ -323,8 +379,9 @@
         return;
       }
 
-      await client.mutation('app:sendMessage', { username: myName, content: text });
+            await client.mutation('app:sendMessage', { username: myName, content: text, room: currentRoom });
     }
+
 
     document.getElementById('msg-input').addEventListener('input', (e) => {
       const val = e.target.value;
@@ -401,16 +458,18 @@
       link.click();
     }
 
-    async function sendDrawingToChat() {
+        async function sendDrawingToChat() {
       flushStrokes();
       const imgData = getCanvasDataUrl('image/jpeg', 0.75);
       await client.mutation('app:sendMessage', {
         username: myName,
         content: 'Shared a drawing:',
-        image: imgData
+        image: imgData,
+        room: currentRoom
       });
       switchTab('chat');
     }
+
 
     const canvas = document.getElementById('board');
     const ctx = canvas.getContext('2d');
