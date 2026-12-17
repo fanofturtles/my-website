@@ -243,18 +243,20 @@ export const pingDrawBoard = mutation({
   args: { username: v.string(), active: v.boolean() },
   handler: async (ctx, { username, active }) => {
     const clean = username.trim().toLowerCase();
-    const existing = await ctx.db
-      .query("draw_presence")
-      .filter((q) => q.eq(q.field("username"), clean))
-      .first();
-    if (!active) {
-      if (existing) await ctx.db.delete(existing._id);
-      return;
+    const now = Date.now();
+    const all = await ctx.db.query("draw_presence").collect();
+    
+    for (const p of all) {
+      if (p.username === clean) {
+        if (!active) await ctx.db.delete(p._id);
+        else await ctx.db.patch(p._id, { lastSeen: now });
+      } else if (now - p.lastSeen >= 15000) {
+        await ctx.db.delete(p._id);
+      }
     }
-    if (existing) {
-      await ctx.db.patch(existing._id, { lastSeen: Date.now() });
-    } else {
-      await ctx.db.insert("draw_presence", { username: clean, lastSeen: Date.now(), voted: false });
+    
+    if (active && !all.some((p) => p.username === clean)) {
+      await ctx.db.insert("draw_presence", { username: clean, lastSeen: now, voted: false });
     }
   },
 });
