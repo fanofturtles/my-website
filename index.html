@@ -132,13 +132,15 @@
     let unsubMessages = null;
     let myGroups = [];
     
-    function openRoom(roomId, label, el) {
+        function openRoom(roomId, label, el) {
       currentRoom = roomId;
+      latestMessages = [];
+      renderMessages();
       switchTab('chat');
       document.querySelectorAll('.channel').forEach((c) => c.classList.remove('active'));
       if (el) el.classList.add('active');
       else if (roomId === 'general') document.getElementById('tab-chat').classList.add('active');
-    
+
       document.getElementById('msg-input').placeholder = `Message ${label}`;
       if (unsubMessages) unsubMessages();
       unsubMessages = client.onUpdate('app:getMessages', { room: currentRoom }, (msgs) => {
@@ -146,6 +148,7 @@
         renderMessages();
       });
     }
+
     
     function openDM(otherUser, el) {
       const roomId = 'dm:' + [myName, otherUser].sort().join(':');
@@ -458,7 +461,7 @@
       link.click();
     }
 
-        async function sendDrawingToChat() {
+            async function sendDrawingToChat() {
       flushStrokes();
       const imgData = getCanvasDataUrl('image/jpeg', 0.75);
       await client.mutation('app:sendMessage', {
@@ -468,7 +471,12 @@
         room: currentRoom
       });
       switchTab('chat');
+      if (currentRoom !== 'general') {
+        document.getElementById('tab-chat').classList.remove('active');
+        renderSidebarLists();
+      }
     }
+
 
 
     const canvas = document.getElementById('board');
