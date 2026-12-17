@@ -177,9 +177,11 @@ export const clearChat = mutation({
 
 export const getStrokes = query({
   handler: async (ctx) => {
-    return await ctx.db.query("strokes").collect();
+    const recent = await ctx.db.query("strokes").order("desc").take(1500);
+    return recent.reverse();
   },
 });
+
 
 export const addStrokeBatch = mutation({
   args: {
@@ -262,6 +264,14 @@ export const getDrawVoteStatus = query({
   },
 });
 
+export const finishClearBoard = mutation({
+  handler: async (ctx) => {
+    const batch = await ctx.db.query("strokes").take(1500);
+    for (const s of batch) await ctx.db.delete(s._id);
+    return { clearedMore: batch.length === 1500 };
+  },
+});
+
 export const toggleClearVote = mutation({
   args: { username: v.string() },
   handler: async (ctx, { username }) => {
@@ -279,7 +289,6 @@ export const toggleClearVote = mutation({
       me.voted = nextVote;
     }
 
-    // Clean up stale users (> 15s inactive) so they don't block majority votes
     const activeUsers = [];
     for (const p of all) {
       if (p.username === clean) {
@@ -296,15 +305,15 @@ export const toggleClearVote = mutation({
     const needed = Math.max(1, Math.floor(activeUsers.length / 2) + 1);
 
     if (voteCount >= needed) {
-      const strokes = await ctx.db.query("strokes").collect();
+      const strokes = await ctx.db.query("strokes").take(1500);
       for (const s of strokes) await ctx.db.delete(s._id);
       for (const p of activeUsers) await ctx.db.patch(p._id, { voted: false });
+      return { clearedMore: strokes.length === 1500 };
     }
+    return { clearedMore: false };
   },
 });
 
-
-// Owner power: Instant force-clear without waiting for a vote
 export const clearBoard = mutation({
   args: { caller: v.string() },
   handler: async (ctx, { caller }) => {
@@ -313,27 +322,14 @@ export const clearBoard = mutation({
     if (role !== "owner" && role !== "admin") {
       throw new Error("Only Owners and Admins can force-clear the drawing board!");
     }
-    const all = await ctx.db.query("strokes").collect();
-    for (const s of all) await ctx.db.delete(s._id);
+    const batch = await ctx.db.query("strokes").take(1500);
+    for (const s of batch) await ctx.db.delete(s._id);
     const presence = await ctx.db.query("draw_presence").collect();
     for (const p of presence) await ctx.db.patch(p._id, { voted: false });
+    return { clearedMore: batch.length === 1500 };
   },
 });
-export const createGroup = mutation({
-  args: { creator: v.string(), name: v.string(), members: v.array(v.string()) },
-  handler: async (ctx, { creator, name, members }) => {
-    const cleanCreator = creator.trim().toLowerCase();
-    const cleanMembers = Array.from(
-      new Set([cleanCreator, ...members.map((m) => m.trim().toLowerCase()).filter(Boolean)])
-    );
-    if (!name.trim()) throw new Error("Group name required!");
-    if (cleanMembers.length < 2) throw new Error("Add at least 1 other user!");
-    return await ctx.db.insert("groups", {
-      name: filterProfanity(name.trim().slice(0, 30)),
-      members: cleanMembers,
-    });
-  },
-});
+
 
 export const getMyGroups = query({
   args: { username: v.string() },
