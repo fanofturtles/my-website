@@ -307,14 +307,23 @@
         document.getElementById('clear-board-btn').style.display = 'inline-block';
       }
 
-            client.onUpdate('app:getProfiles', {}, (profMap) => {
+                  client.onUpdate('app:getProfiles', {}, (profMap) => {
         profiles = profMap || {};
+        // 👇 PASTE THESE 5 LINES HERE:
+        if (Object.keys(profiles).length > 0 && !profiles[myName]) {
+          alert('Your account has been deleted by an Owner.');
+          logout();
+          return;
+        }
+
         const me = profiles[myName];
         if (me) {
           document.getElementById('prof-avatar').value = me.avatar || '😎';
           document.getElementById('prof-color').value = me.color || '#ffffff';
           document.getElementById('prof-bio').value = me.bio || '';
         }
+        // ... rest of getProfiles stays the same
+
         document.getElementById('owner-panel').style.display = isAdmin() ? 'block' : 'none';
         document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
         document.getElementById('current-user').innerHTML = 'Logged in as: <strong>' + myName + '</strong>' + roleBadge(getMyRole());
