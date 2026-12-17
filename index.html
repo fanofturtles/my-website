@@ -354,7 +354,7 @@
         }
         // ... rest of getProfiles stays the same
 
-         document.getElementById('tab-owner').style.display = isAdmin() ? 'block' : 'none';
+         document.getElementById('tab-owner').style.display = isOwner() ? 'block' : 'none';
           document.getElementById('wipe-chat-btn').style.display = isAdmin() ? 'block' : 'none';
          document.getElementById('del-acc-btn').style.display = isOwner() ? 'block' : 'none';
          document.getElementById('clear-board-btn').style.display = isAdmin() ? 'inline-block' : 'none';
