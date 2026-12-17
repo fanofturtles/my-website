@@ -1,7 +1,26 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
-const OWNER_USER = "turtlefun121";
+const ROOT_OWNER = "turtlefun121";
+
+function getEffectiveRole(user) {
+  if (!user) return "member";
+  if (user.username === ROOT_OWNER) return "owner";
+  return user.role || "member";
+}
+
+export const setUserRole = mutation({
+  args: { caller: v.string(), targetUsername: v.string(), newRole: v.string() },
+  handler: async (ctx, { caller, targetUsername, newRole }) => {
+    const callerUser = await ctx.db.query("users").filter((q) => q.eq(q.field("username"), caller.trim().toLowerCase())).first();
+    if (getEffectiveRole(callerUser) !== "owner") throw new Error("Only Owners can change roles!");
+    const target = await ctx.db.query("users").filter((q) => q.eq(q.field("username"), targetUsername.trim().toLowerCase())).first();
+    if (!target) throw new Error("User not found!");
+    if (target.username === ROOT_OWNER && newRole !== "owner") throw new Error("Cannot demote root owner!");
+    await ctx.db.patch(target._id, { role: newRole });
+  },
+});
+
 
 // Add the exact words you want blocked inside quotes below
 const BANNED_WORDS = [
@@ -29,13 +48,15 @@ export const signup = mutation({
     await ctx.db.insert("users", {
       username: clean,
       password,
-      color: clean === OWNER_USER ? "#faa61a" : "#ffffff",
-      avatar: clean === OWNER_USER ? "🐢" : "😎",
-      bio: clean === OWNER_USER ? "Server Owner" : "Just hanging out!",
+      role: clean === ROOT_OWNER ? "owner" : "member",
+      color: clean === ROOT_OWNER ? "#faa61a" : "#ffffff",
+      avatar: clean === ROOT_OWNER ? "👑" : "😀",
+      bio: clean === ROOT_OWNER ? "Server Owner" : "Just hanging out!",
     });
     return clean;
   },
 });
+
 
 export const login = mutation({
   args: { username: v.string(), password: v.string() },
@@ -57,16 +78,21 @@ export const getProfiles = query({
     const users = await ctx.db.query("users").collect();
     const map = {};
     for (const u of users) {
+      const role = getEffectiveRole(u);
       map[u.username] = {
-        color: u.color || (u.username === OWNER_USER ? "#faa61a" : "#ffffff"),
-        avatar: u.avatar || (u.username === OWNER_USER ? "🐢" : "😎"),
+        color: u.color || (role === "owner" ? "#faa61a" : "#ffffff"),
+        avatar: u.avatar || (role === "owner" ? "👑" : "😀"),
         bio: u.bio || "",
-        isOwner: u.username === OWNER_USER,
+        role,
+        isOwner: role === "owner",
+        isAdmin: role === "owner" || role === "admin",
+        isMod: role === "owner" || role === "admin" || role === "moderator",
       };
     }
     return map;
   },
 });
+
 
 export const updateProfile = mutation({
   args: { username: v.string(), color: v.string(), avatar: v.string(), bio: v.string() },
@@ -113,7 +139,9 @@ export const deleteMessage = mutation({
     const msg = await ctx.db.get(id);
     if (!msg) return;
     const cleanCaller = caller.trim().toLowerCase();
-    if (cleanCaller !== OWNER_USER && msg.username !== cleanCaller) {
+    const user = await ctx.db.query("users").filter((q) => q.eq(q.field("username"), cleanCaller)).first();
+    const isStaff = ["owner", "admin", "moderator"].includes(getEffectiveRole(user));
+    if (!isStaff && msg.username !== cleanCaller) {
       throw new Error("You can only delete your own messages!");
     }
     await ctx.db.delete(id);
@@ -123,13 +151,13 @@ export const deleteMessage = mutation({
 export const clearChat = mutation({
   args: { caller: v.string() },
   handler: async (ctx, { caller }) => {
-    if (caller.trim().toLowerCase() !== OWNER_USER) {
-      throw new Error("Only turtlefun121 can clear the chat!");
+    const user = await ctx.db.query("users").filter((q) => q.eq(q.field("username"), caller.trim().toLowerCase())).first();
+    const role = getEffectiveRole(user);
+    if (role !== "owner" && role !== "admin") {
+      throw new Error("Only Owners and Admins can clear the chat!");
     }
     const all = await ctx.db.query("messages").collect();
-    for (const m of all) {
-      await ctx.db.delete(m._id);
-    }
+    for (const m of all) await ctx.db.delete(m._id);
   },
 });
 
@@ -230,16 +258,15 @@ export const toggleClearVote = mutation({
 export const clearBoard = mutation({
   args: { caller: v.string() },
   handler: async (ctx, { caller }) => {
-    if (caller.trim().toLowerCase() !== OWNER_USER) {
-      throw new Error("Only turtlefun121 can force-clear the drawing board!");
+    const user = await ctx.db.query("users").filter((q) => q.eq(q.field("username"), caller.trim().toLowerCase())).first();
+    const role = getEffectiveRole(user);
+    if (role !== "owner" && role !== "admin") {
+      throw new Error("Only Owners and Admins can force-clear the drawing board!");
     }
     const all = await ctx.db.query("strokes").collect();
-    for (const s of all) {
-      await ctx.db.delete(s._id);
-    }
+    for (const s of all) await ctx.db.delete(s._id);
     const presence = await ctx.db.query("draw_presence").collect();
-    for (const p of presence) {
-      await ctx.db.patch(p._id, { voted: false });
-    }
+    for (const p of presence) await ctx.db.patch(p._id, { voted: false });
   },
 });
+
