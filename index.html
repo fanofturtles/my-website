@@ -161,7 +161,10 @@
     let latestMessages = [];
     let currentTab = 'chat';
     let pingTimer = null;
-    let currentRoom = 'general';
+    currentRoom = room;
+    currentTab = 'chat';
+    unreadRooms.delete(room);
+    renderSidebarLists();
     let unsubMessages = null;
     let myGroups = [];
     let onlineUsers = new Set();
@@ -881,8 +884,18 @@ window.addEventListener('keydown', (e) => {
     }
 
 
-    function switchTab(tab) {
-      currentTab = tab;
+    function switchTab(tab) { // (or inside your general-chat / tab click listener)
+    currentTab = tab;
+  
+    // 👇 PASTE THESE 4 LINES RIGHT HERE:
+    if (tab === 'chat' && currentRoom) {
+      unreadRooms.delete(currentRoom);
+      renderSidebarLists();
+    }
+  
+    // ... the rest of your existing code that shows/hides the chat, draw, and profile sections
+  }
+
       document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
       document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
       document.getElementById('profile-view').style.display = tab === 'profile' ? 'flex' : 'none';
