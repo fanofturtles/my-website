@@ -160,11 +160,8 @@
     let profiles = {};
     let latestMessages = [];
     let currentTab = 'chat';
+    let currentRoom = 'general';
     let pingTimer = null;
-    currentRoom = room;
-    currentTab = 'chat';
-    unreadRooms.delete(room);
-    renderSidebarLists();
     let unsubMessages = null;
     let myGroups = [];
     let onlineUsers = new Set();
@@ -196,8 +193,10 @@
       } catch (e) {}
     }
 
-        function openRoom(roomId, label, el) {
+    function openRoom(roomId, label, el) {
       currentRoom = roomId;
+      unreadRooms.delete(roomId);
+      renderSidebarLists();
       latestMessages = [];
       renderMessages();
       switchTab('chat');
@@ -884,17 +883,12 @@ window.addEventListener('keydown', (e) => {
     }
 
 
-    function switchTab(tab) { // (or inside your general-chat / tab click listener)
-    currentTab = tab;
-  
-    // 👇 PASTE THESE 4 LINES RIGHT HERE:
-    if (tab === 'chat' && currentRoom) {
-      unreadRooms.delete(currentRoom);
-      renderSidebarLists();
-    }
-  
-    // ... the rest of your existing code that shows/hides the chat, draw, and profile sections
-  }
+        function switchTab(tab) {
+      currentTab = tab;
+      if (tab === 'chat' && currentRoom) {
+        unreadRooms.delete(currentRoom);
+        renderSidebarLists();
+      }
 
       document.getElementById('chat-view').style.display = tab === 'chat' ? 'flex' : 'none';
       document.getElementById('draw-view').style.display = tab === 'draw' ? 'flex' : 'none';
@@ -908,7 +902,7 @@ window.addEventListener('keydown', (e) => {
       if (client && myName) {
         client.mutation('app:pingDrawBoard', { username: myName, active: tab === 'draw' });
       }
-
+    }
   </script>
 </body>
 </html>
